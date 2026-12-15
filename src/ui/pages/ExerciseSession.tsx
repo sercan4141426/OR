@@ -43,6 +43,8 @@ const initialHud: Hud = { angle: null, reps: 0, progress: 0, visible: true, view
 
 export function ExerciseSession(p: SessionProps) {
   const def = getExercise(p.exerciseId);
+  const sets = Math.max(1, p.sets ?? 1);
+  const totalReps = p.targetReps * sets;
   const side = p.side === 'bilateral' ? 'left' : p.side;
   const [stage, setStage] = useState<Stage>('setup');
   const [sourceKind, setSourceKind] = useState<SourceKind>('camera');
@@ -85,7 +87,10 @@ export function ExerciseSession(p: SessionProps) {
             const n = e.rep.index;
             vibrate(60);
             const extra = e.rep.reachedTarget ? '' : ' Biraz daha ileri gitmeyi deneyin.';
-            speak(`${n}${extra}`, { interrupt: true, dedupeMs: 0 });
+            const setDone = sets > 1 && n % p.targetReps === 0 && n < totalReps;
+            const inSet = ((n - 1) % p.targetReps) + 1;
+            speak(setDone ? `${inSet}. Set ${n / p.targetReps} tamamlandı. 30 saniye dinlenin.` : `${inSet}${extra}`, { interrupt: true, dedupeMs: 0 });
+            if (setDone) pushMsg(`Set ${n / p.targetReps}/${sets} tamamlandı – 30 sn dinlenin`, 'good');
             pushMsg(`${n}. tekrar · ${Math.round(e.rep.peakAngle)}°${e.rep.reachedTarget ? ' ✓ hedef' : ''}`, e.rep.reachedTarget ? 'good' : 'info');
             break;
           }
@@ -134,7 +139,7 @@ export function ExerciseSession(p: SessionProps) {
   const start = async () => {
     setError(null);
     setLoading(true);
-    const analyzer = new ExerciseAnalyzer({ exerciseId: p.exerciseId, side: p.side, targetAngle: p.targetAngle, targetReps: p.targetReps });
+    const analyzer = new ExerciseAnalyzer({ exerciseId: p.exerciseId, side: p.side, targetAngle: p.targetAngle, targetReps: totalReps });
     analyzerRef.current = analyzer;
     const comp: Compensation | undefined = simulateFaults
       ? { trunkLateral: 22, shoulderHike: 0.09, elbowBend: 55, upperArmSwing: 55, asymmetry: 25, trunkForward: 60 }
@@ -200,7 +205,7 @@ export function ExerciseSession(p: SessionProps) {
       }
       await source.start(onFrame);
       releaseWake.current = await keepAwake();
-      speak(`${def.shortName} başlıyor. ${p.targetReps} tekrar hedefleniyor.`, { interrupt: true });
+      speak(`${def.shortName} başlıyor. ${sets > 1 ? `${sets} set, her sette ` : ''}${p.targetReps} tekrar.`, { interrupt: true });
     } catch (e) {
       stopSource();
       setStage('setup');
@@ -307,8 +312,8 @@ export function ExerciseSession(p: SessionProps) {
           {loading && <div className="hud-top" style={{ justifyContent: 'center', top: '45%' }}><div className="hud-box">Model yükleniyor…</div></div>}
           <div className="hud-top">
             <div className="hud-box" style={{ minWidth: 110 }}>
-              <div className="lbl">Tekrar</div>
-              <div className="big" data-testid="rep-count">{hud.reps}<span style={{ fontSize: '1rem', opacity: 0.7 }}> / {p.targetReps}</span></div>
+              <div className="lbl">Tekrar{sets > 1 ? ` · Set ${Math.min(sets, Math.floor(hud.reps / p.targetReps) + 1)}/${sets}` : ''}</div>
+              <div className="big" data-testid="rep-count">{hud.reps}<span style={{ fontSize: '1rem', opacity: 0.7 }}> / {totalReps}</span></div>
             </div>
             <div className="hud-box" style={{ minWidth: 130, textAlign: 'right' }}>
               <div className="lbl">{def.shortName}</div>

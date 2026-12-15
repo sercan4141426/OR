@@ -1,0 +1,7 @@
+{
+  "appId": "ai.orthorehab.app",
+  "appName": "OrthoRehab AI",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false },
+  "server": { "androidScheme": "https" }
+}

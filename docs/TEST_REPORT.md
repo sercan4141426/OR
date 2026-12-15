@@ -1,6 +1,6 @@
 # OrthoRehab AI – Test Raporu
 
-Oluşturulma: 2026-12-15 22:34 UTC  
+Oluşturulma: 2026-12-15 22:38 UTC  
 Oluşturan: `npm run report` (birim testleri + sentetik doğruluk ölçümü) ve `npm run e2e`, `npm run e2e:real`.
 
 ## 1. Birim testleri (Vitest)
@@ -106,13 +106,13 @@ Her yapılandırma için 5 farklı tohumla (sol/sağ taraf dönüşümlü) 8'er 
 
 | Senaryo | Sonuç | Süre |
 |---|---|---|
-| home page renders, manifest and service worker are served | ✅ | 1.3 sn |
-| lab: synthetic shoulder abduction counts reps live | ✅ | 9.0 sn |
-| doctor: PIN, new patient, prescribe exercise, program link | ✅ | 0.7 sn |
-| patient phone: open program link, do exercise (synthetic), save, export results | ✅ | 14.2 sn |
+| home page renders, manifest and service worker are served | ✅ | 1.1 sn |
+| lab: synthetic shoulder abduction counts reps live | ✅ | 8.7 sn |
+| doctor: PIN, new patient, prescribe exercise, program link | ✅ | 0.5 sn |
+| patient phone: open program link, do exercise (synthetic), save, export results | ✅ | 14.0 sn |
 | doctor: import patient results and review session | ✅ | 0.5 sn |
 | doctor: demo data progress charts | ✅ | 1.5 sn |
-| camera mode: real MediaPipe PoseLandmarker loads and runs on the (fake) camera stream | ✅ | 8.1 sn |
+| camera mode: real MediaPipe PoseLandmarker loads and runs on the (fake) camera stream | ✅ | 8.5 sn |
 
 ## 4. Gerçek MediaPipe çıkarımı – gerçek insan fotoğrafı
 
