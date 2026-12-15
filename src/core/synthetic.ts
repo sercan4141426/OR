@@ -211,6 +211,8 @@ export interface SequenceOptions {
   dropoutRate?: number;
   compensation?: Compensation;
   aspect?: number;
+  /** Normalized image units per meter (camera zoom). */
+  pxPerMeter?: number;
   seed?: number;
   startT?: number;
 }
@@ -298,7 +300,7 @@ export function generateSequence(o: SequenceOptions): SyntheticSequence {
   const noise = o.noise ?? 0;
   const comp = o.compensation ?? {};
   const r = rng(o.seed ?? 42);
-  const cam: CameraSetup = { view: def.view, cameraSide: side, aspect: o.aspect ?? 4 / 3 };
+  const cam: CameraSetup = { view: def.view, cameraSide: side, aspect: o.aspect ?? 4 / 3, pxPerMeter: o.pxPerMeter };
   const t0 = o.startT ?? 0;
 
   const commanded: number[] = [];

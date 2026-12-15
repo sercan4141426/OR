@@ -68,6 +68,8 @@ export interface ExerciseDef {
   /** Landmarks that must be visible for a reliable measurement. */
   required: (side: Side) => number[];
   measure: (f: PoseFrame, side: Side, src: AngleSource) => number;
+  /** Landmarks (a, vertex, c) drawn as the measured joint. */
+  chain: (side: Side) => [number, number, number];
   formChecks: FormCheck[];
 }
 
@@ -155,6 +157,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     minRepMs: 1500,
     required: legs,
     measure: kneeFlexion,
+    chain: (s) => [idx(s, 'hip'), idx(s, 'knee'), idx(s, 'ankle')],
     formChecks: [trunkForwardLean],
   },
   knee_extension_seated: {
@@ -179,6 +182,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     minRepMs: 1500,
     required: legs,
     measure: kneeFlexion,
+    chain: (s) => [idx(s, 'hip'), idx(s, 'knee'), idx(s, 'ankle')],
     formChecks: [],
   },
   mini_squat: {
@@ -203,6 +207,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     minRepMs: 2000,
     required: legs,
     measure: kneeFlexion,
+    chain: (s) => [idx(s, 'hip'), idx(s, 'knee'), idx(s, 'ankle')],
     formChecks: [asymmetry, trunkForwardLean],
   },
   shoulder_abduction: {
@@ -227,6 +232,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     minRepMs: 1800,
     required: arm,
     measure: shoulderElevation,
+    chain: (s) => [idx(s, 'hip'), idx(s, 'shoulder'), idx(s, 'elbow')],
     formChecks: [trunkLean, shoulderHike, elbowBent],
   },
   shoulder_flexion: {
@@ -251,6 +257,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     minRepMs: 1800,
     required: arm,
     measure: shoulderElevation,
+    chain: (s) => [idx(s, 'hip'), idx(s, 'shoulder'), idx(s, 'elbow')],
     formChecks: [
       { id: 'trunk_lean', minProgress: 0.4, test: ({ frame }) => trunkInclination(frame) > 15 },
       elbowBent,
@@ -278,6 +285,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     minRepMs: 1500,
     required: (s) => [idx(s, 'shoulder'), idx(s, 'elbow'), idx(s, 'wrist')],
     measure: elbowFlexion,
+    chain: (s) => [idx(s, 'shoulder'), idx(s, 'elbow'), idx(s, 'wrist')],
     formChecks: [upperArmSwing],
   },
   hip_abduction_standing: {
@@ -302,6 +310,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     minRepMs: 1500,
     required: (s) => [...legs(s), idx(otherSide(s), 'hip'), idx(s, 'shoulder'), idx(otherSide(s), 'shoulder')],
     measure: hipAbduction,
+    chain: (s) => [idx(otherSide(s), 'hip'), idx(s, 'hip'), idx(s, 'knee')],
     formChecks: [trunkLean],
   },
 };

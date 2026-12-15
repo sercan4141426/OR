@@ -1,0 +1,207 @@
+// End-to-end tests of the built PWA in headless Chromium (Playwright).
+// Usage: npm run build && npm run e2e   (SCREENSHOTS=1 to refresh docs/screenshots)
+import { chromium, devices } from 'playwright';
+import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const PORT = 4179;
+const BASE = `http://localhost:${PORT}/`;
+const shots = process.env.SCREENSHOTS === '1';
+const shotDir = join(root, 'docs/screenshots');
+mkdirSync(shotDir, { recursive: true });
+mkdirSync(join(root, 'test-results'), { recursive: true });
+
+const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'pipe' });
+await new Promise((res, rej) => {
+  const t = setTimeout(() => rej(new Error('preview server timeout')), 20000);
+  server.stdout.on('data', (d) => { if (String(d).includes(String(PORT))) { clearTimeout(t); res(); } });
+});
+
+const browser = await chromium.launch({
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--enable-unsafe-swiftshader'],
+});
+const phone = devices['Pixel 7'];
+const results = [];
+async function test(name, fn) {
+  const t0 = Date.now();
+  try {
+    await fn();
+    results.push({ name, ok: true, ms: Date.now() - t0 });
+    console.log(`  ✓ ${name} (${Date.now() - t0} ms)`);
+  } catch (e) {
+    results.push({ name, ok: false, ms: Date.now() - t0, error: String(e?.stack ?? e) });
+    console.log(`  ✗ ${name}\n    ${e?.message ?? e}`);
+  }
+}
+async function newPage(ctxOpts = {}) {
+  const ctx = await browser.newContext({ ...phone, permissions: ['camera'], acceptDownloads: true, ...ctxOpts });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  return { ctx, page, errors };
+}
+const shot = async (page, name) => { if (shots) await page.screenshot({ path: join(shotDir, name) }); };
+
+console.log('E2E tests');
+
+await test('home page renders, manifest and service worker are served', async () => {
+  const { ctx, page, errors } = await newPage();
+  await page.goto(BASE);
+  await page.getByTestId('role-patient').waitFor();
+  await shot(page, '01-home.png');
+  const manifest = await (await page.request.get(BASE + 'manifest.webmanifest')).json();
+  assert.equal(manifest.short_name, 'OrthoRehab');
+  assert.equal((await page.request.get(BASE + 'sw.js')).status(), 200);
+  assert.equal((await page.request.get(BASE + 'models/pose_landmarker_lite.task')).status(), 200);
+  assert.equal((await page.request.get(BASE + 'mediapipe/wasm/vision_wasm_internal.wasm')).status(), 200);
+  await page.waitForFunction(() => navigator.serviceWorker?.controller || navigator.serviceWorker?.getRegistration().then((r) => !!r), null, { timeout: 10000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('lab: synthetic shoulder abduction counts reps live', async () => {
+  const { ctx, page, errors } = await newPage();
+  await page.goto(BASE + '#/lab');
+  await page.getByTestId('lab-shoulder_abduction').click();
+  await page.getByRole('button', { name: /Sentetik demo/ }).click();
+  await shot(page, '02-lab-setup.png');
+  await page.getByTestId('start-session').click();
+  await page.getByTestId('session-running').waitFor();
+  await page.waitForFunction(() => Number(document.querySelector('[data-testid=rep-count]')?.firstChild?.textContent) >= 2, null, { timeout: 20000 });
+  await shot(page, '03-session-synthetic.png');
+  const angle = await page.getByTestId('angle').textContent();
+  assert.match(angle, /\d+°|–/);
+  await page.getByTestId('finish-session').click();
+  await page.getByTestId('session-summary').waitFor();
+  const reps = await page.getByTestId('summary-reps').textContent();
+  assert.ok(Number(reps.split('/')[0]) >= 2, 'summary reps ' + reps);
+  await shot(page, '04-session-summary.png');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+let programUrl = '';
+let resultsFile = '';
+let doctorState;
+await test('doctor: PIN, new patient, prescribe exercise, program link', async () => {
+  const { ctx, page, errors } = await newPage({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: shots ? 2 : 1 });
+  await page.goto(BASE + '#/doctor');
+  await page.fill('#pin', '2468');
+  await page.fill('#pin2', '2468');
+  await page.getByTestId('pin-submit').click();
+  await page.getByTestId('add-patient').click();
+  await page.fill('#np-name', 'Mehmet Kaya');
+  await page.fill('#np-dx', 'Sol ACL rekonstrüksiyonu (6. hafta)');
+  await page.selectOption('#np-side', 'left');
+  await page.getByTestId('save-patient').click();
+  await page.getByTestId('access-code').waitFor();
+  await page.getByTestId('add-assignment').click();
+  await page.selectOption('#as-ex', 'knee_flexion_standing');
+  await page.selectOption('#as-side', 'left');
+  await page.fill('#as-angle', '95');
+  await page.fill('#as-reps', '3');
+  await page.getByTestId('save-assignment').click();
+  await page.getByTestId('assignment-row').waitFor();
+  await page.getByTestId('share-program').click();
+  programUrl = await page.getByTestId('program-link').inputValue();
+  assert.match(programUrl, /#\/import\//);
+  await shot(page, '05-doctor-patient.png');
+  doctorState = await ctx.storageState();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('patient phone: open program link, do exercise (synthetic), save, export results', async () => {
+  const { ctx, page, errors } = await newPage();
+  await page.goto(programUrl);
+  await shot(page, '06-patient-import.png');
+  await page.getByTestId('accept-program').click();
+  await page.getByTestId('assignment-card').waitFor();
+  assert.equal(await page.getByTestId('today-progress').textContent(), '0/2');
+  await shot(page, '07-patient-home.png');
+  await page.getByTestId('start-assignment').click();
+  await page.locator('.pain-scale button', { hasText: /^3$/ }).first().click();
+  await page.getByRole('button', { name: /Sentetik demo/ }).click();
+  await page.getByTestId('start-session').click();
+  await page.waitForFunction(() => Number(document.querySelector('[data-testid=rep-count]')?.firstChild?.textContent) >= 3, null, { timeout: 30000 });
+  await page.getByTestId('finish-session').click();
+  await page.locator('.pain-scale button', { hasText: /^2$/ }).first().click();
+  await page.fill('textarea', 'Hafif gerginlik');
+  await page.getByTestId('save-session').click();
+  await page.getByTestId('saved-ok').waitFor();
+  await page.getByRole('button', { name: /listesine dön/ }).click();
+  assert.equal(await page.getByTestId('today-progress').textContent(), '1/2');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Sonuçları paylaş/ }).click()]);
+  resultsFile = join(root, 'test-results', download.suggestedFilename());
+  await download.saveAs(resultsFile);
+  const pkg = JSON.parse(readFileSync(resultsFile, 'utf8'));
+  assert.equal(pkg.kind, 'orthorehab-results');
+  assert.equal(pkg.sessions.length, 1);
+  assert.ok(pkg.sessions[0].summary.repCount >= 3);
+  assert.equal(pkg.sessions[0].painBefore, 3);
+  assert.equal(pkg.sessions[0].painAfter, 2);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('doctor: import patient results and review session', async () => {
+  const { ctx, page, errors } = await newPage({ storageState: doctorState, viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: shots ? 2 : 1 });
+  await page.goto(BASE + '#/doctor');
+  await page.fill('#pin', '2468');
+  await page.getByTestId('pin-submit').click();
+  await page.getByTestId('import-file').setInputFiles(resultsFile);
+  await page.getByText(/1 yeni seans/).waitFor();
+  await page.getByTestId('patient-row').first().click();
+  await page.getByRole('button', { name: 'Seanslar' }).click();
+  await page.locator('tbody tr').first().click();
+  await page.getByText('Hasta notu').waitFor();
+  await shot(page, '08-doctor-sessions.png');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('doctor: demo data progress charts', async () => {
+  const { ctx, page, errors } = await newPage({ storageState: doctorState, viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: shots ? 2 : 1 });
+  await page.goto(BASE + '#/doctor');
+  await page.fill('#pin', '2468');
+  await page.getByTestId('pin-submit').click();
+  await page.getByTestId('seed-demo').click();
+  await page.getByText('Demo Hasta (Ayşe Y.)').click();
+  await page.getByRole('button', { name: 'İlerleme' }).click();
+  await page.locator('.chart svg').first().waitFor();
+  const n = await page.locator('.chart svg').count();
+  assert.ok(n >= 3, 'charts ' + n);
+  await page.locator('.chart svg').first().hover({ position: { x: 300, y: 80 } });
+  await page.locator('.chart .tip').first().waitFor();
+  await shot(page, '09-doctor-progress.png');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('camera mode: real MediaPipe PoseLandmarker loads and runs on the (fake) camera stream', async () => {
+  const { ctx, page, errors } = await newPage();
+  await page.goto(BASE + '#/lab/elbow_flexion');
+  await page.getByTestId('start-session').click();
+  await page.getByTestId('session-running').waitFor();
+  // The fake camera shows a test pattern (no person): the pipeline must run and report "no person".
+  await page.getByText(/Kişi algılanmadı/).waitFor({ timeout: 60000 });
+  const fpsText = await page.locator('.hud-box .lbl').last().textContent();
+  assert.match(fpsText, /fps (GPU|CPU)/);
+  await page.getByTestId('finish-session').click();
+  await page.getByTestId('session-summary').waitFor();
+  const relevant = errors.filter((e) => !/WebGL|GL_|gpu|OpenGL|INFO:|W0000|I0000/i.test(e));
+  assert.deepEqual(relevant, []);
+  await ctx.close();
+});
+
+await browser.close();
+server.kill();
+writeFileSync(join(root, 'test-results/e2e.json'), JSON.stringify({ date: new Date().toISOString(), results }, null, 2));
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

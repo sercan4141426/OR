@@ -1,0 +1,273 @@
+import { useState } from 'react';
+import { EXERCISE_LIST, FORM_MESSAGES, getExercise, type ExerciseId } from '../../core/exercises';
+import type { SideSetting } from '../../core/types';
+import type { Assignment, SessionRecord } from '../../data/models';
+import { store, useStoreData } from '../appStore';
+import { go } from '../router';
+import { adherence, painTrend, romTrend, sessionsToCsv } from '../../data/analytics';
+import { programLink } from '../../data/transfer';
+import { shareLink, shareOrDownload } from '../../platform';
+import { deg, fmtDate, fmtDay, pct, qualityBadge, sideLabel } from '../format';
+import { LineChart } from '../components/LineChart';
+
+type Tab = 'program' | 'progress' | 'sessions' | 'info';
+
+export function DoctorPatient({ patientId }: { patientId: string }) {
+  useStoreData();
+  const [tab, setTab] = useState<Tab>('program');
+  const [editing, setEditing] = useState<Assignment | 'new' | null>(null);
+  const [linkMsg, setLinkMsg] = useState('');
+  const [link, setLink] = useState('');
+  const [openSession, setOpenSession] = useState<string | null>(null);
+  const patient = store.getPatient(patientId);
+  if (!patient) return <div className="card"><p>Hasta bulunamadı.</p><button onClick={() => go('doctor')}>Geri</button></div>;
+  const assignments = store.listAssignments(patientId);
+  const sessions = store.listSessions(patientId);
+  const adh = adherence(sessions, assignments);
+  const exerciseIds = [...new Set([...assignments.map((a) => a.exerciseId), ...sessions.map((s) => s.exerciseId)])];
+
+  const share = async () => {
+    const url = programLink(location.href, patient, assignments);
+    setLink(url);
+    const r = await shareLink(url, `${patient.name} - egzersiz programı`);
+    setLinkMsg(r === 'copied' ? 'Bağlantı panoya kopyalandı.' : r === 'shared' ? 'Bağlantı paylaşıldı.' : 'Bağlantıyı aşağıdan kopyalayın.');
+  };
+
+  const exportCsv = () => {
+    void shareOrDownload(`${patient.accessCode}-seanslar.csv`, '﻿' + sessionsToCsv(sessions, () => patient.name), 'text/csv');
+  };
+
+  return (
+    <div className="stack">
+      <button className="ghost" onClick={() => go('doctor')}>← Hastalar</button>
+      <div className="card">
+        <div className="row between">
+          <div>
+            <h1>{patient.name}</h1>
+            <p className="muted small">{patient.diagnosis} · {sideLabel(patient.affectedSide)}{patient.surgeryDate ? ` · Op: ${fmtDate(patient.surgeryDate, false)}` : ''}</p>
+          </div>
+          <span className="badge">Erişim kodu: <strong data-testid="access-code">{patient.accessCode}</strong></span>
+        </div>
+        <div className="kpis" style={{ marginTop: 8 }}>
+          <div className="kpi"><div className="v">{pct(adh)}</div><div className="l">7 günlük uyum</div></div>
+          <div className="kpi"><div className="v">{sessions.length}</div><div className="l">Seans</div></div>
+          <div className="kpi"><div className="v">{assignments.filter((a) => a.active).length}</div><div className="l">Aktif egzersiz</div></div>
+          <div className="kpi"><div className="v">{sessions[0]?.painAfter ?? '–'}</div><div className="l">Son ağrı (0-10)</div></div>
+        </div>
+      </div>
+
+      <div className="tabs">
+        {(['program', 'progress', 'sessions', 'info'] as Tab[]).map((t) => (
+          <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
+            {{ program: 'Program', progress: 'İlerleme', sessions: 'Seanslar', info: 'Bilgiler' }[t]}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'program' && (
+        <>
+          {editing && <AssignmentForm patientId={patientId} defaultSide={patient.affectedSide} initial={editing === 'new' ? undefined : editing} onDone={() => setEditing(null)} />}
+          <div className="card">
+            <div className="row between">
+              <h2>Egzersiz programı</h2>
+              <button className="primary" onClick={() => setEditing('new')} data-testid="add-assignment">+ Egzersiz ekle</button>
+            </div>
+            <ul className="list">
+              {assignments.length === 0 && <li className="muted">Program boş.</li>}
+              {assignments.map((a) => {
+                const def = getExercise(a.exerciseId);
+                return (
+                  <li key={a.id} data-testid="assignment-row">
+                    <div className="row between">
+                      <strong style={{ opacity: a.active ? 1 : 0.5 }}>{def.name}</strong>
+                      <span className={`badge ${a.active ? 'good' : ''}`}>{a.active ? 'Aktif' : 'Pasif'}</span>
+                    </div>
+                    <div className="muted small">
+                      {sideLabel(a.side)} · hedef {a.targetAngle}° (normal {def.normalRange[0]}–{def.normalRange[1]}°) · {a.sets}×{a.targetReps} · günde {a.timesPerDay}
+                    </div>
+                    {a.notes && <div className="small">📝 {a.notes}</div>}
+                    <div className="row" style={{ marginTop: 6 }}>
+                      <button onClick={() => setEditing(a)}>Düzenle</button>
+                      <button onClick={() => store.updateAssignment(a.id, { active: !a.active })}>{a.active ? 'Durdur' : 'Etkinleştir'}</button>
+                      <button className="danger" onClick={() => confirm('Bu egzersiz silinsin mi?') && store.deleteAssignment(a.id)}>Sil</button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          <div className="card">
+            <h2>Programı hastaya gönder</h2>
+            <p className="muted small">Bağlantıyı hastanın telefonunda açması yeterli: program cihaza yüklenir. Programı değiştirdiğinizde bağlantıyı yeniden gönderin.</p>
+            <button className="primary" onClick={share} disabled={!assignments.length} data-testid="share-program">🔗 Program bağlantısı oluştur</button>
+            {linkMsg && <p className="small" style={{ marginTop: 8 }}>{linkMsg}</p>}
+            {link && <textarea readOnly rows={3} value={link} onFocus={(e) => e.target.select()} data-testid="program-link" style={{ marginTop: 8, fontSize: '0.75rem' }} />}
+          </div>
+        </>
+      )}
+
+      {tab === 'progress' && (
+        <>
+          {exerciseIds.length === 0 && <div className="card muted">Henüz veri yok.</div>}
+          {exerciseIds.map((id) => {
+            const def = getExercise(id);
+            const a = assignments.find((x) => x.exerciseId === id);
+            const trend = romTrend(sessions, id);
+            return (
+              <div className="card" key={id}>
+                <LineChart
+                  title={`${def.name} – günlük en iyi açı`}
+                  unit="°"
+                  points={trend.map((t, i) => ({ x: i, y: t.value, label: fmtDay(t.date) }))}
+                  reference={a ? { value: a.targetAngle, label: `Hedef ${a.targetAngle}°` } : undefined}
+                />
+                {trend.length >= 2 && (
+                  <p className="small muted">
+                    İlk ölçüm {deg(trend[0].value)} → son ölçüm {deg(trend[trend.length - 1].value)} ({trend[trend.length - 1].value - trend[0].value >= 0 ? '+' : ''}
+                    {Math.round(trend[trend.length - 1].value - trend[0].value)}°)
+                  </p>
+                )}
+              </div>
+            );
+          })}
+          <div className="card">
+            <LineChart title="Ağrı (NRS 0-10, günlük ortalama)" points={painTrend(sessions).map((t, i) => ({ x: i, y: t.value, label: fmtDay(t.date) }))} yDomain={[0, 10]} />
+          </div>
+        </>
+      )}
+
+      {tab === 'sessions' && (
+        <div className="card">
+          <div className="row between">
+            <h2>Seanslar</h2>
+            <button onClick={exportCsv} disabled={!sessions.length}>CSV indir</button>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Tarih</th><th>Egzersiz</th><th>Tekrar</th><th>En iyi</th><th>Hedef %</th><th>Kalite</th><th>Ağrı</th></tr></thead>
+              <tbody>
+                {sessions.map((s) => (
+                  <SessionRow key={s.id} s={s} open={openSession === s.id} onToggle={() => setOpenSession(openSession === s.id ? null : s.id)} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'info' && <PatientInfo patientId={patientId} />}
+    </div>
+  );
+}
+
+function SessionRow({ s, open, onToggle }: { s: SessionRecord; open: boolean; onToggle: () => void }) {
+  const def = getExercise(s.exerciseId);
+  return (
+    <>
+      <tr onClick={onToggle} style={{ cursor: 'pointer' }}>
+        <td>{fmtDate(s.startedAt)}{s.source === 'synthetic' ? ' 🧪' : ''}</td>
+        <td>{def.shortName}</td>
+        <td>{s.summary.repCount}/{s.summary.targetReps}</td>
+        <td>{deg(s.summary.bestAngle)}</td>
+        <td>{pct(s.summary.targetHitRate)}</td>
+        <td><span className={`badge ${qualityBadge(s.summary.qualityScore)}`}>{s.summary.qualityScore}</span></td>
+        <td>{s.painBefore ?? '–'} → {s.painAfter ?? '–'}</td>
+      </tr>
+      {open && (
+        <tr>
+          <td colSpan={7} style={{ whiteSpace: 'normal' }}>
+            <div className="small">
+              Süre {s.summary.durationSec} sn · ort. tekrar {s.summary.meanRepDurationSec ?? '–'} sn · izleme %{Math.round(s.summary.trackedRatio * 100)} · yarım tekrar {s.summary.partialReps}
+              <br />Tekrar tepe açıları: {s.summary.reps.map((r) => `${Math.round(r.peakAngle)}°`).join(', ') || '–'}
+              {Object.keys(s.summary.formIssueCounts).length > 0 && (
+                <><br />Form uyarıları: {Object.entries(s.summary.formIssueCounts).map(([k, v]) => `${FORM_MESSAGES[k as keyof typeof FORM_MESSAGES]} (${v})`).join('; ')}</>
+              )}
+              {s.patientNote && <><br />Hasta notu: “{s.patientNote}”</>}
+            </div>
+            {s.summary.timeline.length > 1 && (
+              <LineChart title="Açı – zaman" unit="°" height={160} points={s.summary.timeline.map(([t, a]) => ({ x: t, y: a, label: `${t} sn` }))} reference={{ value: s.summary.targetAngle, label: 'Hedef' }} xTickFormat={(x) => `${Math.round(x)}s`} />
+            )}
+            <button className="danger" onClick={() => confirm('Seans silinsin mi?') && store.deleteSession(s.id)}>Seansı sil</button>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function AssignmentForm({ patientId, defaultSide, initial, onDone }: { patientId: string; defaultSide: SideSetting; initial?: Assignment; onDone: () => void }) {
+  const [exerciseId, setExerciseId] = useState<ExerciseId>(initial?.exerciseId ?? 'knee_flexion_standing');
+  const def = getExercise(exerciseId);
+  const [side, setSide] = useState<SideSetting>(initial?.side ?? (defaultSide === 'bilateral' ? 'right' : defaultSide));
+  const [targetAngle, setTargetAngle] = useState(initial?.targetAngle ?? def.defaultTarget);
+  const [targetReps, setTargetReps] = useState(initial?.targetReps ?? 10);
+  const [sets, setSets] = useState(initial?.sets ?? 2);
+  const [timesPerDay, setTimesPerDay] = useState(initial?.timesPerDay ?? 2);
+  const [notes, setNotes] = useState(initial?.notes ?? '');
+  const [err, setErr] = useState('');
+
+  const changeExercise = (id: ExerciseId) => {
+    setExerciseId(id);
+    setTargetAngle(getExercise(id).defaultTarget);
+  };
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (Math.abs(targetAngle - def.restAngle) < 10) return setErr(`Hedef açı başlangıç açısından (${def.restAngle}°) en az 10° farklı olmalı.`);
+    if (def.direction === 'increase' ? targetAngle < def.restAngle : targetAngle > def.restAngle) return setErr('Hedef açı hareket yönüyle uyumsuz.');
+    const data = { exerciseId, side: side === 'bilateral' ? 'left' as const : side, targetAngle, targetReps, sets, timesPerDay, notes: notes.trim() || undefined };
+    if (initial) store.updateAssignment(initial.id, data);
+    else store.addAssignment({ ...data, patientId, active: true });
+    onDone();
+  };
+  return (
+    <form className="card" onSubmit={submit}>
+      <h2>{initial ? 'Egzersizi düzenle' : 'Egzersiz ekle'}</h2>
+      <div className="field">
+        <label htmlFor="as-ex">Egzersiz</label>
+        <select id="as-ex" value={exerciseId} onChange={(e) => changeExercise(e.target.value as ExerciseId)}>
+          {EXERCISE_LIST.map((d) => <option key={d.id} value={d.id}>{d.region} – {d.name}</option>)}
+        </select>
+        <p className="small muted" style={{ marginTop: 4 }}>{def.description} Normal aralık {def.normalRange[0]}–{def.normalRange[1]}°. {def.direction === 'decrease' ? 'Açı azaldıkça hareket ilerler (0° = tam ekstansiyon).' : ''}</p>
+      </div>
+      <div className="grid grid-3">
+        <div className="field">
+          <label htmlFor="as-side">{def.sideMode === 'bilateral' ? 'Kameraya bakan taraf' : 'Taraf'}</label>
+          <select id="as-side" value={side} onChange={(e) => setSide(e.target.value as SideSetting)}>
+            <option value="right">Sağ</option><option value="left">Sol</option>
+          </select>
+        </div>
+        <div className="field"><label htmlFor="as-angle">Hedef açı (°)</label><input id="as-angle" type="number" inputMode="numeric" value={targetAngle} onChange={(e) => setTargetAngle(Number(e.target.value))} /></div>
+        <div className="field"><label htmlFor="as-reps">Tekrar</label><input id="as-reps" type="number" min={1} max={50} value={targetReps} onChange={(e) => setTargetReps(Number(e.target.value))} /></div>
+        <div className="field"><label htmlFor="as-sets">Set</label><input id="as-sets" type="number" min={1} max={10} value={sets} onChange={(e) => setSets(Number(e.target.value))} /></div>
+        <div className="field"><label htmlFor="as-tpd">Günde kaç kez</label><input id="as-tpd" type="number" min={1} max={6} value={timesPerDay} onChange={(e) => setTimesPerDay(Number(e.target.value))} /></div>
+      </div>
+      <div className="field"><label htmlFor="as-notes">Hastaya not</label><input id="as-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Örn. ağrı 5'i geçerse durun" /></div>
+      {err && <p className="error">{err}</p>}
+      <div className="row">
+        <button type="button" className="ghost" onClick={onDone}>Vazgeç</button>
+        <button className="primary" type="submit" data-testid="save-assignment">Kaydet</button>
+      </div>
+    </form>
+  );
+}
+
+function PatientInfo({ patientId }: { patientId: string }) {
+  const p = store.getPatient(patientId)!;
+  const [name, setName] = useState(p.name);
+  const [diagnosis, setDiagnosis] = useState(p.diagnosis);
+  const [notes, setNotes] = useState(p.notes ?? '');
+  const [saved, setSaved] = useState(false);
+  return (
+    <div className="card">
+      <div className="field"><label>Ad soyad</label><input value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} /></div>
+      <div className="field"><label>Tanı</label><input value={diagnosis} onChange={(e) => { setDiagnosis(e.target.value); setSaved(false); }} /></div>
+      <div className="field"><label>Klinik notlar</label><textarea rows={4} value={notes} onChange={(e) => { setNotes(e.target.value); setSaved(false); }} /></div>
+      <div className="row">
+        <button className="primary" onClick={() => { store.updatePatient(patientId, { name, diagnosis, notes }); setSaved(true); }}>Kaydet</button>
+        {saved && <span className="small">Kaydedildi ✓</span>}
+        <span style={{ flex: 1 }} />
+        <button className="danger" onClick={() => { if (confirm('Hasta ve tüm verileri silinsin mi?')) { store.deletePatient(patientId); go('doctor'); } }}>Hastayı sil</button>
+      </div>
+    </div>
+  );
+}
