@@ -81,6 +81,7 @@ export class ExerciseAnalyzer {
   private lastTimelineT = -Infinity;
   private timeline: [number, number][] = [];
   private lastAngle: number | null = null;
+  private window: number[] = [];
   private targetAnnounced = false;
   private completeAnnounced = false;
 
@@ -161,7 +162,11 @@ export class ExerciseAnalyzer {
       }
     }
 
-    const upd = this.counter.update(angle, frame.t);
+    this.window.push(angle);
+    if (this.window.length > 9) this.window.shift();
+    const sorted = [...this.window].sort((x, y) => x - y);
+    const median = sorted[sorted.length >> 1];
+    const upd = this.counter.update(angle, frame.t, median);
     if (upd.phase === 'rest') this.announced.clear();
     if (!this.targetAnnounced && upd.phase !== 'rest' && upd.progress >= 0.95) {
       this.targetAnnounced = true;

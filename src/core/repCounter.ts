@@ -86,8 +86,14 @@ export class RepCounter {
     if (this.phase !== 'rest') this.issues.add(issue);
   }
 
-  update(angle: number, tMs: number): RepUpdate {
+  /**
+   * @param angle smoothed angle used for state transitions
+   * @param peakAngle optional robust estimate (e.g. moving median) used to record the peak;
+   *   avoids the upward bias of taking the maximum of a noisy signal.
+   */
+  update(angle: number, tMs: number, peakAngle: number = angle): RepUpdate {
     const p = this.progressOf(angle);
+    const pp = this.progressOf(peakAngle);
     const out: RepUpdate = { phase: this.phase, progress: p };
 
     switch (this.phase) {
@@ -96,16 +102,16 @@ export class RepCounter {
           this.phase = 'moving';
           this.startMs = tMs;
           this.peakMs = tMs;
-          this.peakAngle = angle;
-          this.peakProgress = p;
+          this.peakAngle = peakAngle;
+          this.peakProgress = pp;
           this.issues.clear();
         }
         break;
       case 'moving':
       case 'returning':
-        if (p > this.peakProgress) {
-          this.peakProgress = p;
-          this.peakAngle = angle;
+        if (pp > this.peakProgress) {
+          this.peakProgress = pp;
+          this.peakAngle = peakAngle;
           this.peakMs = tMs;
           this.phase = 'moving';
         } else if (p < this.peakProgress - 0.1) {
