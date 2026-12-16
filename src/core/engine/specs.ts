@@ -29,6 +29,15 @@ const footPts = (s: Side) => [idx(s, 'ankle'), idx(s, 'heel'), idx(s, 'foot')];
 
 function base(id: ExerciseId, over: Partial<EvaluationSpec>): EvaluationSpec {
   const def = getExercise(id);
+  const arm = def.region === 'omuz' || def.region === 'dirsek';
+  if (arm) {
+    over = {
+      activeLimb: (s) => `${sideTr(s)} kol`,
+      stableLandmarks: () => [],
+      stableLimb: () => null,
+      ...over,
+    };
+  }
   return {
     exerciseId: id,
     activeLimb: (s) => `${sideTr(s)} bacak`,

@@ -74,6 +74,9 @@ for (const side of ['left', 'right']) {
   await page.selectOption('#lab-side', side);
   await page.evaluate(() => (location.hash = '#/library/shoulder_abduction'));
   await page.getByTestId('start-session').click();
+  // the photo is static with arms already raised: skip the start-position calibration
+  await page.getByTestId('calibration-panel').waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Kalibrasyonu atla' }).click();
   await page.waitForFunction(() => /\d+°/.test(document.querySelector('[data-testid=angle]')?.textContent ?? ''), null, { timeout: 60000 });
   await page.waitForTimeout(2500);
   const samples = [];
@@ -88,6 +91,7 @@ for (const side of ['left', 'right']) {
   console.log(`${ok ? '✓' : '✗'} ${side} shoulder abduction on real photo: mean ${mean.toFixed(1)}° sd ${sd.toFixed(1)}° (expected ~90°)`);
   out.push({ side, mean: Math.round(mean * 10) / 10, sd: Math.round(sd * 10) / 10, samples, ok });
   if (side === 'left') await page.screenshot({ path: join(root, 'docs/screenshots/10-real-mediapipe.png') });
+  if (side === 'left') await page.screenshot({ path: join(root, 'docs/screenshots/10b-real-mediapipe-v2.png') });
   await ctx.close();
 }
 } finally {

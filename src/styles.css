@@ -250,3 +250,7 @@ button.big, .btn.big { min-height: 58px; font-size: 1.1rem; }
 .wk-v { text-align: right; font-variant-numeric: tabular-nums; }
 .instr { padding-left: 18px; margin: 0; }
 .instr li { margin-bottom: 6px; }
+@media (max-aspect-ratio: 1/1) { .session2 { grid-template-columns: minmax(0, 1fr); } }
+.s2-ref, .s2-cam, .ref-panel { min-width: 0; }
+.s2-controls { min-width: 0; }
+.s2-controls button { min-width: 0; padding: 8px 6px; }

@@ -1,45 +1,35 @@
-# PROJECT_STATUS – OrthoRehab AI (ÖÇB)
+# PROJECT_STATUS – OrthoRehab AI
 
-Son güncelleme: 2026-12-16
+Son güncelleme: 2026-12-16 (gece oturumu, v2)
 
-## Durum
+## Dallar
+- `claude/practical-ritchie-twk2vw` – **çalışan sürüm / canlı demo** (GitHub Pages, deponun varsayılan dalı). v2 çalışması bu dala dokunmadı.
+- `claude/v2-motion-engine` – **v2 geliştirme dalı** (bu oturumun tüm işleri, push edildi).
 
-Uygulama yayında: **https://sercan4141426.github.io/OR/** (GitHub Pages, `claude/practical-ritchie-twk2vw`
-dalından otomatik yayın; depo varsayılan dalı bu dal). Kamerasız önizleme Claude artifact olarak da mevcut.
+## v2 durumu (öncelik sırasıyla)
 
-Kapsam: **yalnızca ön çapraz bağ (ÖÇB) rekonstrüksiyonu sonrası hastalar** (kullanıcı isteği, 16.12.2026).
+| Öncelik | İş | Durum |
+|---|---|---|
+| P0 | Landmark/koordinat hatalarının tespiti | ✅ LANDMARK_ANALYSIS.md |
+| P1 | Jitter azaltma, sabit/hareketli ekstremite ayrımı | ✅ (hedef %70 kısmen; FILTER_COMPARISON.md) |
+| P2 | Egzersize özgü değerlendirme motoru + durum makinesi | ✅ |
+| P3 | Eş zamanlı referans (3D avatar) + canlı kamera ekranı | ✅ (avatar taslak, uzman onayı bekliyor) |
+| P4 | Profesyonel hasta arayüzü | ✅ takvim, haftalık gelişim, hatırlatma, talimatlar, erişilebilirlik |
+| P5 | Sesli yönlendirme ve kamera kalibrasyonu | ✅ |
+| P6 | Testler ve performans karşılaştırması | ✅ 143 birim + 11 E2E + bench + v1/v2 karşılaştırma |
+| P7 | İzometrik analiz (deneysel) ve diğer egzersizler | ✅ deneysel modül; 5 yeni takipli egzersiz |
 
-| Alan | Durum |
-|---|---|
-| ÖÇB protokolü: 5 faz, greft tipi + menisküs onarımı kısıtları, haftalık otomatik reçete | ✅ |
-| Faz hedefleri (ekstansiyon, 90/120/130° fleksiyon, SLR ekstansiyon kaybı, ağrı, uyum) ölçümlerden | ✅ |
-| 15 ÖÇB egzersizi: 8 kamera ile açı ölçümü, 7 sesli zamanlayıcı | ✅ |
-| Anatomik bölgeler: bölge etiketleri, filtre çipleri, dokunulabilir ön/arka vücut haritası | ✅ |
-| Sesli asistan: anlatım, günlük özet, tekrar/set/tutma sayımı, form uyarıları, sesli komutlar | ✅ |
-| Egzersiz gösterimi: sentetik iskeletle animasyonlu manken önizlemesi | ✅ |
-| Doktor paneli: ÖÇB hasta kaydı, protokol sekmesi, faz değişim uyarısı, program yeniden oluşturma | ✅ |
-| Testler: 102 birim, 8 E2E, 2 gerçek görüntü MediaPipe – hepsi geçiyor | ✅ |
-| Capacitor Android/iOS iskeleti | ✅ (derlenmedi: SDK yok) |
+## ⛔ Onay bekleyen
+- **v2 kameralı önizleme** (`https://sercan4141426.github.io/OR/v2/`): varsayılan daldaki CI iş akışına "v2 dalını da derleyip `/v2/` altında yayınla" adımının eklenmesi gerekiyor. Ayrıca kök service worker'ın `/v2/` isteklerini yok sayması gerekiyor. Bu değişiklik canlı demo dalını etkilediği için otomatik olarak yapılmadı; kullanıcı onayı bekleniyor.
+- Alternatif: v2 dalını `main`'e birleştirip canlı demoyu v2'ye taşımak (kullanıcı kararı).
 
-## Doğrulanamayanlar / bilinen sınırlamalar
-
-- Gerçek telefon kamerasıyla canlı hareket testi (bulutta kamera yok). Sırtüstü egzersizlerde (topuk
-  kaydırma, düz bacak kaldırma, köprü) MediaPipe'ın yatan kişiyi algılama başarısı sahada denenmeli.
-- Topuk yükseltmede ayak noktaları (MediaPipe foot index/heel) gürültülü olabilir; eşik kalibrasyonu gerekebilir.
-- Sesli komutlar tarayıcı desteğine bağlı (Android Chrome: var; iOS Safari: kısıtlı). Komut tanıma Google
-  sunucularını kullanabilir (tarayıcı davranışı).
-- Egzersiz gösterimleri video değil, sentetik manken animasyonudur.
-- Protokol bir şablondur; klinik doğrulama ve hekim düzenlemesi gerekir.
+## Doğrulanamayanlar
+- Gerçek telefon kamerası ile tüm canlı testler, mobil FPS/gecikme, iOS Safari ses tanıma.
+- Gerçek hasta verisi kullanılmadı (kural gereği).
 
 ## Sonraki adımlar
-
-1. Gerçek hastalarla sahada deneme (özellikle yatarak egzersizler), eşik kalibrasyonu.
-2. Gerçek egzersiz videoları / fizyoterapist ses kayıtları eklemek.
-3. Arka uç (hasta-doktor senkronizasyonu), kimlik doğrulama, KVKK.
-4. Ek ÖÇB içerikleri: yürüyüş eğitimi, koşu ve sıçrama testleri (Faz 4–5), LSI (bacaklar arası simetri) ölçümü.
-5. Program bağlantısı için QR kod.
+RAPOR_V2.md §11–12.
 
 ## Kaldığım nokta
-
-ÖÇB odaklı sürüm tamamlandı, test edildi ve push edildi. Yeni oturumda:
-`npm install && npm test && npm run build && npm run e2e`.
+v2 tamamlandı, testler geçiyor, `claude/v2-motion-engine` dalına push edildi. Yeni oturumda:
+`git checkout claude/v2-motion-engine && npm install && npm test && npm run build && npm run e2e`.

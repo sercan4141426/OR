@@ -7,7 +7,10 @@ export default defineConfig({
   mode: 'artifact',
   publicDir: false,
   resolve: {
-    alias: { '@mediapipe/tasks-vision': fileURLToPath(new URL('./src/pose/mediapipe-stub.ts', import.meta.url)) },
+    alias: [
+      { find: '@mediapipe/tasks-vision', replacement: fileURLToPath(new URL('./src/pose/mediapipe-stub.ts', import.meta.url)) },
+      { find: /^\.\/Avatar3D$/, replacement: fileURLToPath(new URL('./src/ui/reference/Avatar3D.stub.ts', import.meta.url)) },
+    ],
   },
   oxc: { jsx: { runtime: 'classic', pragma: 'React.createElement', pragmaFrag: 'React.Fragment' } },
   build: {
