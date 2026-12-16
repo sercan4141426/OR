@@ -27,8 +27,9 @@ export function Home() {
         <p className="muted">Diz & Kuadriseps, Hamstring, Kalça, Ayak Bileği & Baldır, Core ve Denge bölgelerindeki ÖÇB egzersizlerini kayıt olmadan deneyin.</p>
         <button onClick={() => go('library')} data-testid="open-lab">Kütüphaneyi aç</button>
       </div>
+      <p className="small"><a href="#/debug">Geliştirici test ekranı</a></p>
       <p className="muted small">
-        ⚠️ Bu uygulama bir prototiptir ve tıbbi cihaz değildir. Ölçümler bilgilendirme amaçlıdır; egzersiz programınızı yalnızca sağlık profesyoneliniz belirlemelidir.
+        ⚠️ Araştırma prototipi: klinik validasyonu tamamlanmamıştır ve tıbbi cihaz değildir. Açı ölçümleri tek kameradan yapılan tahminlerdir; tanı veya tedavi kararı için kullanılmamalıdır. Egzersiz programınızı yalnızca hekiminiz/fizyoterapistiniz belirler.
       </p>
     </div>
   );

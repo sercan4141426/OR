@@ -10,6 +10,8 @@ import { DoctorGate } from './ui/pages/DoctorGate';
 import { DoctorDashboard } from './ui/pages/DoctorDashboard';
 import { DoctorPatient } from './ui/pages/DoctorPatient';
 import iconUrl from './assets/icon.svg';
+import { DebugPanel } from './ui/pages/DebugPanel';
+import { IsometricLab } from './ui/pages/IsometricLab';
 
 function Page({ parts }: { parts: string[] }) {
   const [a, b, c, d] = parts;
@@ -19,6 +21,10 @@ function Page({ parts }: { parts: string[] }) {
     case 'lab':
     case 'library':
       return <Lab exerciseId={b} />;
+    case 'debug':
+      return <DebugPanel />;
+    case 'isometric':
+      return <IsometricLab />;
     case 'import':
       return <ImportProgram code={b ?? ''} />;
     case 'patient':
@@ -48,6 +54,7 @@ export function App() {
           <img src={iconUrl} alt="" />
           <span>OrthoRehab AI</span>
         </a>
+        <span className="badge warn" title="Klinik validasyon tamamlanmamıştır">Araştırma prototipi</span>
         <span className="spacer" />
         {parts[0] === 'doctor' && <span className="badge">Doktor paneli</span>}
         {parts[0] === 'patient' && parts[1] && <span className="badge">Hasta</span>}

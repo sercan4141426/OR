@@ -165,6 +165,7 @@ export function GuidedSession(p: Props) {
             <input type="checkbox" style={{ width: 22, minHeight: 22 }} checked={voice} onChange={(e) => setVoice(e.target.checked)} />
             Sesli asistan
           </label>
+          {(def.id === 'quad_set' || def.id === 'hamstring_set') && <p className="small"><a href="#/isometric">Deneysel kamera analizi (araştırma)</a> – kasılmayı ölçtüğü doğrulanmamıştır.</p>}
           <div className="row" style={{ marginTop: 12 }}>
             <button className="ghost" onClick={p.onExit}>Geri</button>
             {micButton}

@@ -131,7 +131,7 @@ export class Avatar3D {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.05, 50);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa7b8, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.4);

@@ -12,8 +12,9 @@ import { COMMAND_HELP, narrate, speak, type VoiceCommand } from '../../platform/
 import { LineChart } from '../components/LineChart';
 import { BodyMap, RegionChips } from '../components/BodyMap';
 import { ExerciseCard } from '../components/ExerciseCard';
-import { AclHeader, Milestones, PhaseGoals, Precautions } from '../components/AclPanels';
+import { AclHeader, Milestones, PhaseGoals } from '../components/AclPanels';
 import { useVoiceCommands } from '../components/useVoiceCommands';
+import { DoctorInstructions, RehabCalendar, Reminders, WeeklyProgress } from '../components/PatientCards';
 
 export function PatientHome({ patientId }: { patientId: string }) {
   useStoreData();
@@ -143,7 +144,8 @@ export function PatientHome({ patientId }: { patientId: string }) {
             );
           })}
           {status && <div className="card"><Milestones status={status} /></div>}
-          {status && <Precautions patient={patient} status={status} />}
+          <div className="card"><DoctorInstructions patient={patient} assignments={assignments} week={status?.week ?? null} /></div>
+          <div className="card"><Reminders patient={patient} /></div>
           <div className="card">
             <h3>Doktoruma gönder</h3>
             <p className="muted small">Seans sonuçlarınızı dosya olarak paylaşın (WhatsApp, e-posta vb.).</p>
@@ -155,6 +157,8 @@ export function PatientHome({ patientId }: { patientId: string }) {
 
       {tab === 'progress' && (
         <>
+          <div className="card"><RehabCalendar patient={patient} assignments={assignments} sessions={sessions} /></div>
+          <div className="card"><WeeklyProgress assignments={assignments} sessions={sessions} /></div>
           {status && (
             <div className="card">
               <Milestones status={status} />

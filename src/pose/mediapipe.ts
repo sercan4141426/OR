@@ -20,10 +20,26 @@ function assetUrl(path: string): string {
  * bundled, other variants are fetched from Google's model CDN. GPU is tried first,
  * then CPU (some mobile browsers lack WebGL2 support for the GPU delegate).
  */
-export function loadPoseLandmarker(variant: ModelVariant = 'full'): Promise<PoseLandmarker> {
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const id = setTimeout(() => reject(new Error(`${what} zaman aşımına uğradı (${Math.round(ms / 1000)} sn). İnternet bağlantınızı kontrol edin.`)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(id);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(id);
+        reject(e);
+      },
+    );
+  });
+}
+
+export function loadPoseLandmarker(variant: ModelVariant = 'full', timeoutMs = 25000): Promise<PoseLandmarker> {
   const hit = cache.get(variant);
   if (hit) return hit;
-  const p = (async () => {
+  const p = withTimeout((async () => {
     const fileset = await FilesetResolver.forVisionTasks(assetUrl('mediapipe/wasm'));
     // lite and full are bundled with the app (offline capable); heavy is fetched from the CDN
     const modelAssetPath = variant === 'heavy' ? CDN_MODELS.heavy : assetUrl(`models/pose_landmarker_${variant}.task`);
@@ -46,7 +62,7 @@ export function loadPoseLandmarker(variant: ModelVariant = 'full'): Promise<Pose
       activeDelegate = 'CPU';
       return lm;
     }
-  })();
+  })(), timeoutMs, 'Model yükleme');
   cache.set(variant, p);
   p.catch(() => cache.delete(variant));
   return p;

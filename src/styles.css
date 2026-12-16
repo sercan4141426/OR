@@ -215,3 +215,38 @@ th { color: var(--text-2); font-weight: 600; }
 .ref-panel.compact .leg-chip { font-size: 0.75rem; padding: 1px 6px; }
 .ref-panel.compact .ref-controls { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
 .ref-panel.compact .ref-controls button { flex: none; }
+
+/* Developer panel */
+.dbg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.dbg-grid label, .dbg-num { display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; }
+.dbg-main { display: grid; gap: 12px; }
+@media (min-width: 900px) { .dbg-main { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
+.dbg-canvas { width: 100%; height: 360px; background: #0b0e12; border-radius: var(--radius); }
+.dbg-side p { margin: 4px 0; }
+.dbg-log { font-family: ui-monospace, monospace; font-size: 0.78rem; max-height: 180px; overflow: auto; padding-left: 16px; }
+.dbg-table { font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.dbg-table tr.mv td { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+
+/* Accessibility for older patients: larger base text and touch targets */
+html { font-size: 17px; }
+button, .btn { min-height: 48px; }
+button.big, .btn.big { min-height: 58px; font-size: 1.1rem; }
+.tabs button { min-height: 44px; font-size: 1rem; }
+:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.cal-strip { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 3px; align-items: end; }
+.cal-day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; border-radius: 8px; position: relative; font-variant-numeric: tabular-nums; }
+.cal-day.today { background: color-mix(in srgb, var(--primary) 14%, transparent); outline: 2px solid var(--primary); }
+.cal-day.future { opacity: 0.55; }
+.cal-wd { font-size: 0.65rem; color: var(--text-2); }
+.cal-dn { font-weight: 700; font-size: 0.85rem; }
+.cal-bar { width: 60%; height: 34px; background: var(--surface-2); border-radius: 4px; display: flex; align-items: flex-end; overflow: hidden; }
+.cal-bar span { width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; }
+.cal-po { font-size: 0.58rem; color: var(--text-2); }
+.cal-phase { position: absolute; top: -14px; font-size: 0.6rem; font-weight: 700; color: var(--primary); white-space: nowrap; }
+.wk-bars { display: grid; gap: 6px; }
+.wk-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 44px; gap: 8px; align-items: center; font-size: 0.9rem; }
+.wk-track { height: 14px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+.wk-track span { display: block; height: 100%; background: var(--series-1); border-radius: 999px; }
+.wk-v { text-align: right; font-variant-numeric: tabular-nums; }
+.instr { padding-left: 18px; margin: 0; }
+.instr li { margin-bottom: 6px; }

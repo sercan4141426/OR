@@ -236,6 +236,60 @@ await test('camera mode: real MediaPipe PoseLandmarker loads and runs on the (fa
   await ctx.close();
 });
 
+await test('TEST 19 – reference animation plays while the camera analysis keeps counting', async () => {
+  const { ctx, page, errors } = await newPage();
+  await page.goto(BASE + '#/library/straight_leg_raise');
+  await page.getByRole('button', { name: /Sentetik demo/ }).click();
+  await page.getByTestId('start-session').click();
+  await page.getByTestId('session-running').waitFor({ timeout: 20000 });
+  // reference panel is visible and animating (canvas pixels change over time)
+  const sample = async () => (await page.locator('.ref-canvas').screenshot()).toString('base64');
+  await page.waitForTimeout(800);
+  const s1 = await sample();
+  await page.waitForTimeout(900);
+  const s2 = await sample();
+  assert.notEqual(s1, s2, 'reference animation should change');
+  await page.waitForFunction(() => Number(document.querySelector('[data-testid=rep-count]')?.firstChild?.textContent) >= 1, null, { timeout: 30000 });
+  await page.getByTestId('ref-play').click(); // pausing the video must not pause analysis
+  const before = Number(await page.getByTestId('rep-count').evaluate((e) => e.firstChild.textContent));
+  await page.waitForFunction((b) => Number(document.querySelector('[data-testid=rep-count]')?.firstChild?.textContent) > b, before, { timeout: 30000 });
+  await shot(page, '13-split-screen.png');
+  await page.getByTestId('finish-session').click();
+  assert.deepEqual(errors.filter((e) => !/WebGL|GPU stall|GL_/i.test(e)), []);
+  await ctx.close();
+});
+
+await test('TEST 20 – model loading failure is reported to the patient', async () => {
+  // service workers would fetch the model themselves and bypass request interception
+  const { ctx, page } = await newPage({ serviceWorkers: 'block' });
+  await page.route('**/models/*.task', (r) => r.abort('failed'));
+  await page.goto(BASE + '#/library/heel_slide');
+  await page.getByRole('button', { name: /Kamera/ }).click();
+  await page.getByTestId('start-session').click();
+  await page.getByTestId('session-error').waitFor({ timeout: 90000 });
+  assert.match(await page.getByTestId('session-error').textContent(), /model/i);
+  await ctx.close();
+});
+
+await test('developer panel: raw vs filtered view, state machine, export', async () => {
+  const { ctx, page, errors } = await newPage({ viewport: { width: 1280, height: 1000 }, isMobile: false, hasTouch: false, deviceScaleFactor: shots ? 2 : 1 });
+  await page.goto(BASE + '#/debug');
+  await page.getByTestId('dbg-start').click();
+  await page.waitForFunction(() => /Hareket başladı|Hedef|Başlangıca|Doğru tekrar|Başlangıç pozisyonu doğrulandı|Bekleme/.test(document.querySelector('[data-testid=dbg-state]')?.textContent ?? ''), null, { timeout: 20000 });
+  await page.waitForTimeout(4000);
+  await shot(page, '14-debug-panel.png');
+  await page.selectOption('[data-testid=dbg-view]', 'raw');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'JSON dışa aktar' }).click()]);
+  const p = join(root, 'test-results', download.suggestedFilename());
+  await download.saveAs(p);
+  const rec = JSON.parse(readFileSync(p, 'utf8'));
+  assert.equal(rec.kind, 'orthorehab-landmark-recording');
+  assert.ok(rec.frames.length > 50);
+  assert.equal(rec.frames[0].raw.length, 33);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 await browser.close();
 server.kill();
 writeFileSync(join(root, 'test-results/e2e.json'), JSON.stringify({ date: new Date().toISOString(), results }, null, 2));
