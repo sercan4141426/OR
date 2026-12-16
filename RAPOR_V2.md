@@ -109,7 +109,7 @@ TEST 15'te karşı bacak 45° büküldüğünde tekrarlar "hatalı" sayılıyor 
 ## 9. Demo bağlantıları
 - **Canlı demo (değişmedi, v1-ÖÇB):** https://sercan4141426.github.io/OR/
 - **v2 kamerasız önizleme (Claude sayfası, yalnızca size açık):** https://claude.ai/artifact/FwfRHE3UxYCXQc5dKjiGe5. Sentetik demo, kalibrasyon, motor, geliştirici ekranı ve hasta/doktor ekranları çalışır. Kamera ve 3D avatar bu sayfada yoktur.
-- **v2 kameralı önizleme (`/OR/v2/`):** iş akışı hazır, ancak varsayılan dala gönderilmesi onayınızı bekliyor (PROJECT_STATUS.md).
+- **v2 kameralı önizleme:** https://sercan4141426.github.io/OR/v2/ (canlı demo ile aynı sitede, ayrı yolda; v2 dalı her 6 saatte bir ve varsayılan dala her gönderimde yeniden derlenir).
 
 ## 10. Sizin fiziksel olarak test etmeniz gerekenler
 1. Telefonda (Android Chrome ve iPhone Safari) kameralı seans: kalibrasyon adımları, iskeletin eklemle örtüşmesi, sabitken titreşim.
@@ -121,7 +121,6 @@ TEST 15'te karşı bacak 45° büküldüğünde tekrarlar "hatalı" sayılıyor 
 7. Cihazdaki FPS ve çıkarım süresi (HUD'da "fps · ms · model").
 
 ## 11. Tamamlanamayan görevler
-- v2 kameralı önizlemenin GitHub Pages'te `/v2/` altında yayınlanması (onay bekliyor).
 - Gerçek telefon üzerinde performans ve doğruluk ölçümü (bulutta kamera ve telefon yok).
 - RTMPose/MoveNet ile aynı veride karşılaştırma (model sunucularına erişim yok; literatür ve lisans karşılaştırması yapıldı).
 - MediaPipe'ın Web Worker'a taşınması, WebGPU denemesi.
