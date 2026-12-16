@@ -1,7 +1,7 @@
 import { getExercise, isGuided } from '../../core/exercises';
 import { store } from '../appStore';
 import { go } from '../router';
-import { ExerciseSession } from './ExerciseSession';
+import { SessionV2 as ExerciseSession } from '../session/SessionV2';
 import { GuidedSession } from './GuidedSession';
 
 export function PatientExercise({ patientId, assignmentId }: { patientId: string; assignmentId: string }) {

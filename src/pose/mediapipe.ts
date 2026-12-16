@@ -1,14 +1,14 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 
-export type ModelVariant = 'lite' | 'full';
+export type ModelVariant = 'lite' | 'full' | 'heavy';
 
 const CDN_MODELS: Record<ModelVariant, string> = {
+  heavy: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task',
   lite: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task',
   full: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task',
 };
 
-let cache: Promise<PoseLandmarker> | null = null;
-let cachedKey = '';
+const cache = new Map<string, Promise<PoseLandmarker>>();
 export let activeDelegate: 'GPU' | 'CPU' | null = null;
 
 function assetUrl(path: string): string {
@@ -20,12 +20,13 @@ function assetUrl(path: string): string {
  * bundled, other variants are fetched from Google's model CDN. GPU is tried first,
  * then CPU (some mobile browsers lack WebGL2 support for the GPU delegate).
  */
-export function loadPoseLandmarker(variant: ModelVariant = 'lite'): Promise<PoseLandmarker> {
-  if (cache && cachedKey === variant) return cache;
-  cachedKey = variant;
-  cache = (async () => {
+export function loadPoseLandmarker(variant: ModelVariant = 'full'): Promise<PoseLandmarker> {
+  const hit = cache.get(variant);
+  if (hit) return hit;
+  const p = (async () => {
     const fileset = await FilesetResolver.forVisionTasks(assetUrl('mediapipe/wasm'));
-    const modelAssetPath = variant === 'lite' ? assetUrl('models/pose_landmarker_lite.task') : CDN_MODELS[variant];
+    // lite and full are bundled with the app (offline capable); heavy is fetched from the CDN
+    const modelAssetPath = variant === 'heavy' ? CDN_MODELS.heavy : assetUrl(`models/pose_landmarker_${variant}.task`);
     const make = (delegate: 'GPU' | 'CPU') =>
       PoseLandmarker.createFromOptions(fileset, {
         baseOptions: { modelAssetPath, delegate },
@@ -46,8 +47,7 @@ export function loadPoseLandmarker(variant: ModelVariant = 'lite'): Promise<Pose
       return lm;
     }
   })();
-  cache.catch(() => {
-    cache = null;
-  });
-  return cache;
+  cache.set(variant, p);
+  p.catch(() => cache.delete(variant));
+  return p;
 }

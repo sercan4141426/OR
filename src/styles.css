@@ -162,3 +162,56 @@ th { color: var(--text-2); font-weight: 600; }
 .timer-ring .sec { font-size: 3.4rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
 .narr-line { padding: 6px 8px; border-radius: 8px; }
 .narr-line.on { background: color-mix(in srgb, var(--primary) 14%, transparent); }
+
+/* Reference (demonstration) panel */
+.ref-panel { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; min-height: 0; }
+.ref-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px 0; }
+.ref-title { font-weight: 700; }
+.ref-canvas { width: 100%; flex: 1; min-height: 180px; touch-action: none; display: block; background: linear-gradient(#f6f9fc, #e7edf4); }
+@media (prefers-color-scheme: dark) { .ref-canvas { background: linear-gradient(#1d232b, #151a20); } }
+.ref-fallback { padding: 24px; color: var(--text-2); }
+.ref-legend { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 10px; }
+.leg-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--text); }
+.leg-chip .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+.ref-controls { display: flex; gap: 4px; flex-wrap: wrap; padding: 0 8px 8px; }
+.ref-controls button { min-height: 38px; padding: 4px 10px; font-size: 0.9rem; }
+.ref-controls button.on { background: var(--primary); color: #fff; border-color: transparent; }
+
+/* Session v2: reference + camera split view */
+.setup-grid { display: grid; gap: 14px; }
+.setup-grid .ref-panel { height: 300px; }
+@media (min-width: 820px) { .setup-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .setup-grid .ref-panel { height: 380px; } }
+.checklist { padding-left: 0; list-style: none; margin: 0 0 12px; }
+.checklist li { padding: 6px 0; }
+.session2 { position: fixed; inset: 0; z-index: 10; background: #000; display: grid; grid-template-rows: minmax(0, 34%) minmax(0, 1fr) auto auto; }
+.session2.noref { grid-template-rows: 0 minmax(0, 1fr) auto auto; }
+.session2.noref .s2-ref { display: none; }
+@media (min-aspect-ratio: 1/1) {
+  .session2 { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; }
+  .session2.noref { grid-template-columns: 0 minmax(0, 1fr); }
+  .s2-ref { grid-row: 1; grid-column: 1; }
+  .s2-cam { grid-row: 1; grid-column: 2; }
+  .s2-controls, .s2-legend { grid-column: 1 / -1; }
+}
+.s2-ref { padding: calc(env(safe-area-inset-top) + 6px) 6px 6px; background: #0b0e12; min-height: 0; display: flex; }
+.s2-ref .ref-panel { flex: 1; }
+.s2-ref .ref-panel.compact .ref-controls button { min-height: 34px; padding: 2px 8px; font-size: 0.82rem; }
+.s2-cam { position: relative; overflow: hidden; min-height: 0; }
+.s2-cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.s2-center { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.s2-calib { position: absolute; left: 8px; right: 8px; top: 8px; background: rgba(10, 14, 20, 0.82); color: #fff; border-radius: 14px; padding: 10px 14px; font-size: 1rem; }
+.s2-calib ul { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; }
+.s2-calib li.ok { color: #86efac; }
+.s2-calib .muted { color: #cbd5e1; }
+.s2-calib .linkish { color: #93c5fd; }
+.s2-status { position: absolute; left: 8px; right: 8px; top: 118px; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
+.state-chip { background: rgba(10, 14, 20, 0.75); color: #fff; border: 2px solid rgba(255, 255, 255, 0.25); border-radius: 999px; padding: 3px 10px; font-size: 0.85rem; font-weight: 700; }
+.s2-legend { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; background: #0b0e12; color: #cbd5e1; font-size: 0.78rem; padding: 0 8px calc(env(safe-area-inset-bottom) + 6px); }
+.s2-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.s2-controls { padding-bottom: 6px; }
+.ref-panel.compact .ref-canvas { min-height: 90px; }
+.ref-panel.compact .ref-head { padding: 4px 8px 0; font-size: 0.9rem; }
+.ref-panel.compact .ref-legend { padding: 2px 8px; }
+.ref-panel.compact .leg-chip { font-size: 0.75rem; padding: 1px 6px; }
+.ref-panel.compact .ref-controls { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+.ref-panel.compact .ref-controls button { flex: none; }

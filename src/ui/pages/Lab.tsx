@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ACL_EXERCISES, getExercise, isGuided } from '../../core/exercises';
 import { ACL_REGIONS, REGIONS, type RegionId } from '../../core/regions';
 import type { Side } from '../../core/types';
-import { ExerciseSession } from './ExerciseSession';
+import { SessionV2 as ExerciseSession } from '../session/SessionV2';
 import { GuidedSession } from './GuidedSession';
 import { go } from '../router';
 import { BodyMap, RegionChips } from '../components/BodyMap';

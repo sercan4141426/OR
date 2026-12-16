@@ -68,7 +68,7 @@ await test('library: anatomical regions filter and synthetic heel slide counts r
   const { ctx, page, errors } = await newPage();
   await page.goto(BASE + '#/library');
   await page.getByTestId('chip-hamstring').click();
-  assert.equal(await page.locator('[data-testid^=lab-]').count(), 1);
+  assert.equal(await page.locator('[data-testid^=lab-]').count(), 2);
   await page.locator('svg [data-region=diz]').first().click();
   assert.ok((await page.locator('[data-testid^=lab-]').count()) >= 5);
   await shot(page, '02-library-regions.png');
@@ -76,9 +76,11 @@ await test('library: anatomical regions filter and synthetic heel slide counts r
   await page.getByTestId('lab-heel_slide').getByRole('button', { name: 'Dene' }).click();
   await page.getByRole('button', { name: /Sentetik demo/ }).click();
   await shot(page, '02-lab-setup.png');
-  await page.getByTestId('narrate').waitFor();
+  await page.getByTestId('reference-panel').waitFor();
   await page.getByTestId('start-session').click();
-  await page.getByTestId('session-running').waitFor();
+  await page.getByTestId('calibration-panel').waitFor();
+  await shot(page, '03a-calibration.png');
+  await page.getByTestId('session-running').waitFor({ timeout: 20000 });
   await page.waitForFunction(() => Number(document.querySelector('[data-testid=rep-count]')?.firstChild?.textContent) >= 2, null, { timeout: 30000 });
   await shot(page, '03-session-synthetic.png');
   const angle = await page.getByTestId('angle').textContent();
@@ -160,7 +162,7 @@ await test('patient phone: open program link, do exercise (synthetic), save, exp
   await page.locator('.pain-scale button', { hasText: /^3$/ }).first().click();
   await page.getByRole('button', { name: /Sentetik demo/ }).click();
   await page.getByTestId('start-session').click();
-  await page.waitForFunction(() => Number(document.querySelector('[data-testid=rep-count]')?.firstChild?.textContent) >= 3, null, { timeout: 30000 });
+  await page.waitForFunction(() => Number(document.querySelector('[data-testid=rep-count]')?.firstChild?.textContent) >= 3, null, { timeout: 60000 });
   await page.getByTestId('finish-session').click();
   await page.locator('.pain-scale button', { hasText: /^2$/ }).first().click();
   await page.fill('textarea', 'Hafif gerginlik');
@@ -222,11 +224,11 @@ await test('camera mode: real MediaPipe PoseLandmarker loads and runs on the (fa
   await page.goto(BASE + '#/library/heel_slide');
   await page.getByRole('button', { name: /Kamera/ }).click();
   await page.getByTestId('start-session').click();
-  await page.getByTestId('session-running').waitFor();
+  await page.getByTestId('calibration-panel').waitFor();
   // The fake camera shows a test pattern (no person): the pipeline must run and report "no person".
-  await page.getByText(/Kişi algılanmadı/).waitFor({ timeout: 60000 });
-  const fpsText = await page.locator('.hud-box .lbl').last().textContent();
-  assert.match(fpsText, /fps (GPU|CPU)/);
+  await page.getByText(/Kişi algılanmadı/).first().waitFor({ timeout: 60000 });
+  await page.waitForFunction(() => /\d+ fps · [\d.]+ ms · (full|lite)\/(GPU|CPU)/.test(document.querySelector('[data-testid=calib-stats]')?.textContent ?? ''), null, { timeout: 30000 });
+  assert.equal(await page.getByTestId('check-person').evaluate((e) => e.classList.contains('ok')), false);
   await page.getByTestId('finish-session').click();
   await page.getByTestId('session-summary').waitFor();
   const relevant = errors.filter((e) => !/WebGL|GL_|gpu|OpenGL|INFO:|W0000|I0000/i.test(e));

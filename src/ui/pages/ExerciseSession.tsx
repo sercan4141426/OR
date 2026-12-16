@@ -206,7 +206,7 @@ export function ExerciseSession(p: SessionProps) {
           visible: !!res?.visible,
           viewOk: res?.viewOk ?? true,
           issues: res?.activeIssues ?? [],
-          fps: source instanceof CameraPoseSource ? source.fps : 30,
+          fps: source instanceof CameraPoseSource ? source.stats.inferenceFps : 30,
           status: frame ? '' : 'Kişi algılanmadı – kameranın karşısına geçin',
         });
       }
