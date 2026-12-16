@@ -273,7 +273,38 @@ export interface Compensation {
   asymmetry?: number;
   /** Knee flexion (extension lag) while the leg should be straight (deg). */
   kneeLag?: number;
+  /** The leg that should stay still also flexes by this many degrees (faulty movement). */
+  contraKnee?: number;
 }
+
+/**
+ * Pose-estimator error model (applied to normalized image landmarks). Calibrated so that the
+ * static jitter roughly matches real MediaPipe recordings (see LANDMARK_ANALYSIS.md).
+ */
+export interface NoiseModel {
+  /** White noise std (normalized image units). */
+  white: number;
+  /** Temporally correlated (AR(1)) wander std. */
+  correlated: number;
+  /** AR(1) coefficient per frame for the correlated part. */
+  rho: number;
+  /** Probability per frame and landmark of an outlier spike. */
+  spikeProb: number;
+  /** Spike magnitude (normalized units). */
+  spikeMag: number;
+  /** Probability per frame that leg identities swap (lasting swapFrames frames). */
+  swapProb: number;
+  swapFrames: number;
+  /** Fraction of the moving leg's displacement leaking into the contralateral leg estimate. */
+  leak: number;
+}
+
+export const NOISE_PRESETS: Record<'none' | 'mediapipe_full' | 'mediapipe_lite' | 'hard', NoiseModel> = {
+  none: { white: 0, correlated: 0, rho: 0, spikeProb: 0, spikeMag: 0, swapProb: 0, swapFrames: 0, leak: 0 },
+  mediapipe_full: { white: 0.0012, correlated: 0.0012, rho: 0.85, spikeProb: 0.002, spikeMag: 0.05, swapProb: 0.004, swapFrames: 3, leak: 0.06 },
+  mediapipe_lite: { white: 0.0025, correlated: 0.0022, rho: 0.85, spikeProb: 0.004, spikeMag: 0.06, swapProb: 0.008, swapFrames: 4, leak: 0.12 },
+  hard: { white: 0.004, correlated: 0.003, rho: 0.9, spikeProb: 0.008, spikeMag: 0.08, swapProb: 0.015, swapFrames: 5, leak: 0.2 },
+};
 
 export interface SequenceOptions {
   exerciseId: ExerciseId;
@@ -293,6 +324,14 @@ export interface SequenceOptions {
   peakJitter?: number;
   /** Fraction of frames hit by short tracking dropouts. */
   dropoutRate?: number;
+  /** Realistic estimator error model (overrides `noise` when set). */
+  noiseModel?: NoiseModel;
+  /** Camera shake amplitude (normalized units) applied to the whole image. */
+  cameraShake?: number;
+  /** Mirror the image horizontally (as an unprocessed selfie stream would be). */
+  mirrored?: boolean;
+  /** Frames during which the given landmark indices are invisible (e.g. leaving the frame). */
+  occlusion?: { from: number; to: number; indices: number[] };
   compensation?: Compensation;
   aspect?: number;
   /** Normalized image units per meter (camera zoom). */
@@ -303,6 +342,10 @@ export interface SequenceOptions {
 
 export interface SyntheticSequence {
   frames: PoseFrame[];
+  /** Noise-free landmarks per frame (ground truth positions). */
+  clean: Pose[];
+  /** Frames in which the noise model swapped leg identities. */
+  swapFrames: number[];
   /** Commanded peak per repetition. */
   commandedPeaks: number[];
   /** Peak per repetition measured by the exercise metric on the clean 3D skeleton. */
@@ -317,8 +360,10 @@ function poseFor(exerciseId: ExerciseId, side: Side, a: number, progress: number
   const s = sgn(side);
   const other: Side = side === 'left' ? 'right' : 'left';
   const k = Math.max(0, Math.min(1, progress));
+  const contra = (comp.contraKnee ?? 0) * k;
   switch (exerciseId) {
     case 'knee_flexion_standing':
+      p.kneeFlex[other] = contra;
       p.kneeFlex[side] = a;
       p.trunkForward = (comp.trunkForward ?? 0) * k;
       break;
@@ -358,6 +403,8 @@ function poseFor(exerciseId: ExerciseId, side: Side, a: number, progress: number
       p.supine = true;
       p.kneeFlex[side] = a;
       p.hipFlex[side] = heelOnFloorHip(a);
+      p.kneeFlex[other] = contra;
+      p.hipFlex[other] = contra ? heelOnFloorHip(contra) : 0;
       break;
     case 'straight_leg_raise':
       p.supine = true;
@@ -374,6 +421,34 @@ function poseFor(exerciseId: ExerciseId, side: Side, a: number, progress: number
       p.anklePF.left = a;
       p.anklePF.right = a;
       p.kneeFlex[side] = (comp.kneeLag ?? 0) * k;
+      break;
+    case 'short_arc_quad':
+      p.supine = true;
+      p.kneeFlex[side] = a;
+      p.hipFlex[side] = 18 + 0.2 * a;
+      break;
+    case 'sit_to_stand': {
+      // a: knee flexion 90 (seated) -> ~0 (standing)
+      p.kneeFlex.left = p.kneeFlex.right = a;
+      p.hipFlex.left = p.hipFlex.right = a * 0.95;
+      p.trunkForward = 35 * Math.sin((Math.PI * Math.min(90, a)) / 90) + 0.1 * a;
+      p.kneeFlex.right = Math.max(0, a - (comp.asymmetry ?? 0) * (1 - k));
+      break;
+    }
+    case 'hip_flexion_standing':
+      p.hipFlex[side] = a;
+      p.kneeFlex[side] = Math.min(90, a * 1.2);
+      p.trunkForward = -(comp.trunkForward ?? 0) * k;
+      break;
+    case 'hip_extension_standing':
+      p.hipFlex[side] = -a;
+      p.kneeFlex[side] = (comp.kneeLag ?? 0) * k;
+      p.trunkForward = (comp.trunkForward ?? 0) * k;
+      break;
+    case 'hamstring_set':
+      p.supine = true;
+      p.hipFlex[side] = heelOnFloorHip(25);
+      p.kneeFlex[side] = 25 + 2 * k;
       break;
     // guided exercises: demonstration animations only (a = 0..1 progress)
     case 'ankle_pumps':
@@ -428,6 +503,15 @@ function groundDrop(world: Vec3[], pose: BodyPose, neutralFootY: number): number
   return neutralFootY - lowest;
 }
 
+const LEG_PAIRS: [number, number][] = [
+  [LM.LEFT_KNEE, LM.RIGHT_KNEE],
+  [LM.LEFT_ANKLE, LM.RIGHT_ANKLE],
+  [LM.LEFT_HEEL, LM.RIGHT_HEEL],
+  [LM.LEFT_FOOT_INDEX, LM.RIGHT_FOOT_INDEX],
+];
+/** contralateral partner of each leg landmark (for leakage) */
+const CONTRA: Record<number, number> = Object.fromEntries(LEG_PAIRS.flatMap(([a, b]) => [[a, b], [b, a]]));
+
 const NEUTRAL_FOOT_Y = (() => {
   const w = buildWorldPose(neutralPose());
   return Math.max(w[LM.LEFT_HEEL][1], w[LM.LEFT_FOOT_INDEX][1], w[LM.LEFT_ANKLE][1]);
@@ -479,6 +563,11 @@ export function generateSequence(o: SequenceOptions): SyntheticSequence {
   const trueAngles: number[] = [];
   const truePeaks = new Array(reps).fill(def.direction === 'increase' ? -Infinity : Infinity);
   let dropoutLeft = 0;
+  let swapLeft = 0;
+  const swapList: number[] = [];
+  const cleanList: Pose[] = [];
+  const ar = Array.from({ length: LANDMARK_COUNT }, () => [0, 0]);
+  let restProjection: Pose | null = null;
   schedule.forEach((s, i) => {
     const body = poseFor(o.exerciseId, side, s.a, s.k, comp);
     const world = buildWorldPose(body);
@@ -497,12 +586,50 @@ export function generateSequence(o: SequenceOptions): SyntheticSequence {
     const dropping = dropoutLeft > 0;
     if (dropping) dropoutLeft--;
 
-    const landmarks: Pose = clean.map((p): Point3 => ({
-      x: p.x + (noise ? gaussian(r) * noise : 0),
-      y: p.y + (noise ? gaussian(r) * noise : 0),
-      z: p.z + (noise ? gaussian(r) * noise * 2 : 0),
-      visibility: dropping ? 0.1 : p.visibility,
-    }));
+    const nm = o.noiseModel;
+    const restClean = restProjection ?? clean;
+    if (!restProjection) restProjection = clean;
+    let landmarks: Pose;
+    if (nm) {
+      if (swapLeft === 0 && r() < nm.swapProb) swapLeft = nm.swapFrames;
+      const swapping = swapLeft > 0;
+      if (swapping) {
+        swapLeft--;
+        swapList.push(i);
+      }
+      const shakeX = o.cameraShake ? o.cameraShake * Math.sin(i / 4) : 0;
+      const shakeY = o.cameraShake ? 0.6 * o.cameraShake * Math.cos(i / 5) : 0;
+      landmarks = clean.map((p, k) => {
+        ar[k][0] = nm.rho * ar[k][0] + Math.sqrt(1 - nm.rho ** 2) * gaussian(r) * nm.correlated;
+        ar[k][1] = nm.rho * ar[k][1] + Math.sqrt(1 - nm.rho ** 2) * gaussian(r) * nm.correlated;
+        let x = p.x + ar[k][0] + gaussian(r) * nm.white;
+        let y = p.y + ar[k][1] + gaussian(r) * nm.white;
+        if (r() < nm.spikeProb) {
+          x += (r() * 2 - 1) * nm.spikeMag;
+          y += (r() * 2 - 1) * nm.spikeMag;
+        }
+        // contralateral leakage: the estimate of a leg point drifts with the other leg's motion
+        const c = CONTRA[k];
+        if (c !== undefined && nm.leak) {
+          x += nm.leak * (clean[c].x - restClean[c].x);
+          y += nm.leak * (clean[c].y - restClean[c].y);
+        }
+        return { x: x + shakeX, y: y + shakeY, z: p.z, visibility: dropping ? 0.1 : p.visibility };
+      });
+      if (swapping) for (const [a1, b1] of LEG_PAIRS) [landmarks[a1], landmarks[b1]] = [landmarks[b1], landmarks[a1]];
+    } else {
+      landmarks = clean.map((p): Point3 => ({
+        x: p.x + (noise ? gaussian(r) * noise : 0),
+        y: p.y + (noise ? gaussian(r) * noise : 0),
+        z: p.z + (noise ? gaussian(r) * noise * 2 : 0),
+        visibility: dropping ? 0.1 : p.visibility,
+      }));
+    }
+    if (o.occlusion && i >= o.occlusion.from && i < o.occlusion.to) {
+      for (const k of o.occlusion.indices) landmarks[k] = { ...landmarks[k], visibility: 0.05 };
+    }
+    if (o.mirrored) landmarks = landmarks.map((p) => ({ ...p, x: 1 - p.x }));
+    cleanList.push(clean);
     const wNoise = noise / 0.42;
     const worldNoisy: Pose = world.map(([x, y, z]) => ({
       x: x + (noise ? gaussian(r) * wNoise : 0),
@@ -513,7 +640,7 @@ export function generateSequence(o: SequenceOptions): SyntheticSequence {
     frames.push({ t, landmarks, world: worldNoisy, aspect: cam.aspect! });
   });
 
-  return { frames, commandedPeaks: commanded, truePeaks, trueAngles, expectedReps: reps };
+  return { frames, clean: cleanList, swapFrames: swapList, commandedPeaks: commanded, truePeaks, trueAngles, expectedReps: reps };
 }
 
 /** Convenience: a still neutral standing pose frame (used by UI previews). */

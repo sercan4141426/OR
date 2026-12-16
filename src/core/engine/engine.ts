@@ -1,0 +1,357 @@
+/**
+ * ExerciseEngine (v2): stabilizer + exercise analyzer + exercise-specific evaluation.
+ *
+ * - Landmarks are stabilised per joint before any measurement.
+ * - Measurements are only taken when the chain is reliable; otherwise the engine reports
+ *   "Ölçüm güvenilir değil" with a reason instead of a (possibly wrong) angle.
+ * - Repetitions only start after a validated start position.
+ * - The limb that should stay still is monitored independently; movement of it marks the
+ *   repetition as faulty.
+ * - A clinical state machine exposes Turkish states for the UI and voice feedback.
+ */
+import type { PoseFrame, Side } from '../types';
+import { ExerciseAnalyzer, type AnalyzerConfig, type AnalyzerEvent, type FrameAnalysis, type SessionSummary } from '../analyzer';
+import { FORM_MESSAGES, getExercise, type ExerciseDef, type FormIssueId } from '../exercises';
+import { PoseStabilizer, DEFAULT_STABILIZER, type StabilizedFrame, type StabilizerConfig } from '../tracking/stabilizer';
+import { specFor, type EvaluationSpec } from './specs';
+import { FeedbackScheduler, type FeedbackMessage } from './feedback';
+import { LM } from '../landmarks';
+
+export type EngineState =
+  | 'preparing'
+  | 'start_ok'
+  | 'moving'
+  | 'approaching'
+  | 'target'
+  | 'holding'
+  | 'returning'
+  | 'rep_ok'
+  | 'rep_bad'
+  | 'unreliable';
+
+export const STATE_LABELS: Record<EngineState, string> = {
+  preparing: 'Hazırlanıyor',
+  start_ok: 'Başlangıç pozisyonu doğrulandı',
+  moving: 'Hareket başladı',
+  approaching: 'Hedef pozisyona yaklaşılıyor',
+  target: 'Hedef pozisyon',
+  holding: 'Bekleme',
+  returning: 'Başlangıca dönüş',
+  rep_ok: 'Doğru tekrar',
+  rep_bad: 'Hatalı tekrar',
+  unreliable: 'Ölçüm güvenilir değil',
+};
+
+export type UnreliableReason = 'body_not_visible' | 'camera_motion' | 'segment_glitch' | 'angle_out_of_range' | 'too_far' | 'too_close' | 'no_person';
+
+export const UNRELIABLE_TEXT: Record<UnreliableReason, string> = {
+  body_not_visible: 'Ölçüm yapılamıyor: gerekli eklemler görünmüyor. Tüm bacağınız kadrajda olsun.',
+  camera_motion: 'Kamera hareket etti. Telefonu sabit bir yere koyun.',
+  segment_glitch: 'Ölçüm yapılamıyor, lütfen pozisyonunuzu düzeltin.',
+  angle_out_of_range: 'Ölçüm güvenilir değil, lütfen pozisyonunuzu düzeltin.',
+  too_far: 'Kameraya biraz daha yaklaşın.',
+  too_close: 'Kameraya biraz daha uzaklaşın.',
+  no_person: 'Kişi algılanmadı. Kameranın karşısına geçin.',
+};
+
+/** Displacement (torso lengths) of a limb that should stay still before it counts as moved. */
+export const STABLE_LIMIT = 0.12;
+
+export type LimbMark = 'ok' | 'warn' | 'error' | 'unreliable' | 'stable' | 'neutral';
+
+export interface EngineFrame {
+  t: number;
+  stab: StabilizedFrame | null;
+  analysis: FrameAnalysis | null;
+  state: EngineState;
+  stateLabel: string;
+  reliable: boolean;
+  reason: UnreliableReason | null;
+  /** 0..1 confidence of the current measurement (chain reliability). */
+  confidence: number;
+  angle: number | null;
+  correctReps: number;
+  faultyReps: number;
+  marks: LimbMark[];
+  stableLimbStill: boolean | null;
+  feedback: FeedbackMessage[];
+  speak: FeedbackMessage | null;
+  events: AnalyzerEvent[];
+  repElapsedMs: number | null;
+}
+
+export interface EngineConfig extends AnalyzerConfig {
+  /** null = raw landmarks (v1 behaviour, for comparisons). */
+  stabilizer?: StabilizerConfig | null;
+  requireStartPosition?: boolean;
+}
+
+export interface EngineSummary extends SessionSummary {
+  correctReps: number;
+  faultyReps: number;
+  unreliableRatio: number;
+  stableLimbViolations: number;
+}
+
+export class ExerciseEngine {
+  readonly def: ExerciseDef;
+  readonly spec: EvaluationSpec;
+  readonly side: Side;
+  readonly analyzer: ExerciseAnalyzer;
+  readonly stabilizer: PoseStabilizer | null;
+  private readonly fb = new FeedbackScheduler();
+  private ready: boolean;
+  private readyCount = 0;
+  private unreliableCount = 0;
+  private frames = 0;
+  private unreliableFrames = 0;
+  private correct = 0;
+  private faulty = 0;
+  private stableViolations = 0;
+  private stableMoveCount = 0;
+  private stableFlagged = false;
+  private transient: { state: EngineState; until: number } | null = null;
+  private holding = false;
+  private lastAspect: number | null = null;
+  private restSince: number | null = null;
+  private repStart: number | null = null;
+  private mirrorSuspect = 0;
+  private stableRef: Map<number, [number, number]> | null = null;
+
+  constructor(private cfg: EngineConfig) {
+    this.def = getExercise(cfg.exerciseId);
+    this.spec = specFor(cfg.exerciseId);
+    this.side = cfg.side === 'bilateral' ? 'left' : cfg.side;
+    this.analyzer = new ExerciseAnalyzer(cfg);
+    this.stabilizer = cfg.stabilizer === null ? null : new PoseStabilizer(cfg.stabilizer ?? DEFAULT_STABILIZER);
+    this.ready = cfg.requireStartPosition === false;
+  }
+
+  calibrate(t: number, ms = 2000) {
+    this.stabilizer?.startCalibration(t, ms);
+  }
+
+  /** Process a frame; pass null when no person was detected. */
+  process(input: PoseFrame | null): EngineFrame {
+    const t = input?.t ?? 0;
+    this.frames++;
+    if (!input) return this.unreliable(t, null, 'no_person', []);
+
+    // orientation / resolution change (e.g. phone rotated): restart tracking cleanly
+    if (this.lastAspect !== null && Math.abs(input.aspect - this.lastAspect) / this.lastAspect > 0.05) this.stabilizer?.reset();
+    this.lastAspect = input.aspect;
+
+    const stab: StabilizedFrame = this.stabilizer ? this.stabilizer.process(input) : rawAsStabilized(input);
+    const frame: PoseFrame = { t: stab.t, landmarks: stab.landmarks, world: stab.world, aspect: stab.aspect };
+
+    // --- reliability gates ---
+    const chain = this.def.chain(this.side);
+    const required = this.def.required(this.side);
+    const rel = (i: number) => stab.reliability[i] ?? 0;
+    const confidence = Math.min(...chain.map(rel));
+    let reason: UnreliableReason | null = null;
+    if (required.some((i) => rel(i) === 0)) reason = 'body_not_visible';
+    else if (stab.cameraMotion) reason = 'camera_motion';
+    else if (chain.some((i) => rel(i) < 0.25)) reason = 'segment_glitch';
+    const size = bodyHeight(stab);
+    if (!reason && size !== null && size < 0.25) reason = 'too_far';
+    if (!reason && nearEdge(stab, required)) reason = 'too_close';
+
+    let measured: number | null = null;
+    if (!reason) {
+      measured = this.def.measure(frame, this.side, this.cfg.angleSource ?? 'image2d');
+      if (!Number.isFinite(measured) || measured < this.spec.limits[0] || measured > this.spec.limits[1]) reason = 'angle_out_of_range';
+    }
+    if (reason) {
+      this.unreliableCount++;
+      return this.unreliable(t, stab, reason, [], confidence);
+    }
+    this.unreliableCount = 0;
+
+    // mirrored-input heuristic for front views (face visible but left/right order inverted)
+    if (this.def.view === 'front' && rel(LM.NOSE) > 0 && rel(LM.LEFT_SHOULDER) > 0 && rel(LM.RIGHT_SHOULDER) > 0) {
+      this.mirrorSuspect = stab.landmarks[LM.LEFT_SHOULDER].x < stab.landmarks[LM.RIGHT_SHOULDER].x ? this.mirrorSuspect + 1 : 0;
+      if (this.mirrorSuspect > 30) this.fb.offer('mirror', 'Görüntü aynalanmış ya da kameraya sırtınız dönük görünüyor; sağ ve sol karışabilir.', 'reliability', t);
+    }
+
+    // --- start position validation ---
+    const progressNow = (measured! - this.def.restAngle) / (this.analyzer.targetAngle - this.def.restAngle);
+    if (!this.ready) {
+      const chainStill = chain.every((i) => stab.tracks[i]?.state !== 'moving' || !this.stabilizer);
+      this.readyCount = progressNow < 0.25 && chainStill ? this.readyCount + 1 : 0;
+      if (this.readyCount >= 10) {
+        this.ready = true;
+        this.fb.offer('start_ok', `Başlangıç pozisyonu doğru. ${this.spec.cues.move(this.side)}`, 'guidance', t);
+      } else {
+        this.fb.offer('start', this.spec.cues.start, 'guidance', t);
+        return this.output(t, stab, null, 'preparing', confidence, measured, []);
+      }
+    }
+
+    // --- analysis ---
+    const analysis = this.analyzer.process(frame);
+    const events = analysis.events;
+
+    // stable limb monitoring (independent tracks): displacement since the repetition started,
+    // normalised by body size, confirmed over several frames
+    const stablePts = this.spec.stableLandmarks(this.side).filter((i) => rel(i) > 0);
+    let stableStill: boolean | null = null;
+    if (this.stabilizer && stablePts.length) {
+      if (analysis.phase === 'rest' || !this.stableRef) {
+        this.stableRef = new Map(stablePts.map((i) => [i, [...stab.tracks[i].rel] as [number, number]]));
+      }
+      const moved = stablePts.filter((i) => {
+        const ref = this.stableRef!.get(i);
+        if (!ref) return false;
+        const tr = stab.tracks[i];
+        return Math.hypot(tr.rel[0] - ref[0], tr.rel[1] - ref[1]) > STABLE_LIMIT;
+      });
+      stableStill = moved.length === 0;
+      this.stableMoveCount = moved.length ? this.stableMoveCount + 1 : 0;
+      if (this.stableMoveCount >= 4 && analysis.phase !== 'rest') {
+        this.analyzer.flagIssue('stable_limb_moved');
+        if (!this.stableFlagged) {
+          this.stableFlagged = true;
+          this.stableViolations++;
+        }
+        this.fb.offer('stable', this.spec.cues.stable(this.side), 'correction', t);
+      }
+    }
+
+    // events -> correct / faulty reps + feedback
+    for (const e of events) {
+      if (e.type === 'rep') {
+        const bad = e.rep.formIssues.some((i) => i === 'stable_limb_moved' || this.spec.critical.includes(i as FormIssueId));
+        if (bad) {
+          this.faulty++;
+          this.transient = { state: 'rep_bad', until: t + 900 };
+          const first = e.rep.formIssues[0] as FormIssueId;
+          this.fb.offer('rep_bad', `Hatalı tekrar: ${FORM_MESSAGES[first] ?? ''}`, 'error', t);
+        } else {
+          this.correct++;
+          this.transient = { state: 'rep_ok', until: t + 900 };
+        }
+        if (e.rep.tooFast) this.fb.offer('fast', 'Hareketi biraz daha yavaş yapın.', 'correction', t);
+        this.stableFlagged = false;
+        this.repStart = null;
+      } else if (e.type === 'issue' && e.issue !== 'too_fast') {
+        this.fb.offer(`issue_${e.issue}`, FORM_MESSAGES[e.issue], 'correction', t);
+      } else if (e.type === 'partial') {
+        this.fb.offer('partial', 'Hareket yarıda kaldı; hedefe kadar devam etmeye çalışın.', 'correction', t);
+      } else if (e.type === 'hold_start') this.holding = true;
+      else if (e.type === 'hold_done') {
+        this.holding = false;
+        this.fb.offer('back', this.spec.cues.back, 'guidance', t);
+      }
+    }
+    for (const id of analysis.activeIssues) this.fb.offer(`issue_${id}`, FORM_MESSAGES[id], 'correction', t);
+
+    // state machine
+    let state: EngineState;
+    if (this.transient && t < this.transient.until) state = this.transient.state;
+    else if (analysis.phase === 'rest') state = 'start_ok';
+    else if (analysis.phase === 'returning') state = 'returning';
+    else if (this.holding) state = 'holding';
+    else if (analysis.progress >= 0.9) state = 'target';
+    else if (analysis.progress >= 0.6) state = 'approaching';
+    else state = 'moving';
+    if (analysis.phase !== 'rest') {
+      this.holding = this.holding && analysis.progress >= 0.85;
+      if (this.repStart === null) this.repStart = t;
+      this.restSince = null;
+    } else {
+      this.holding = false;
+      if (this.restSince === null) this.restSince = t;
+      if (t - this.restSince > 6000) this.fb.offer('move', this.spec.cues.move(this.side), 'guidance', t);
+    }
+    return this.output(t, stab, analysis, state, confidence, analysis.angle, events, stableStill);
+  }
+
+  private unreliable(t: number, stab: StabilizedFrame | null, reason: UnreliableReason, events: AnalyzerEvent[], confidence = 0): EngineFrame {
+    this.unreliableFrames++;
+    if (this.unreliableCount >= 8 || reason === 'no_person') this.fb.offer(`unrel_${reason}`, UNRELIABLE_TEXT[reason], 'reliability', t);
+    return this.output(t, stab, null, 'unreliable', confidence, null, events, null, reason);
+  }
+
+  private output(t: number, stab: StabilizedFrame | null, analysis: FrameAnalysis | null, state: EngineState, confidence: number, angle: number | null, events: AnalyzerEvent[], stableStill: boolean | null = null, reason: UnreliableReason | null = null): EngineFrame {
+    const marks: LimbMark[] = new Array(33).fill('neutral');
+    if (stab) {
+      const chain = this.def.chain(this.side);
+      const stablePts = this.spec.stableLandmarks(this.side);
+      for (let i = 0; i < 33; i++) if ((stab.reliability[i] ?? 0) === 0) marks[i] = 'unreliable';
+      for (const i of stablePts) if (marks[i] !== 'unreliable') marks[i] = stableStill === false ? 'error' : 'stable';
+      const issues = analysis?.activeIssues ?? [];
+      const critical = issues.some((i) => this.spec.critical.includes(i));
+      for (const i of chain) {
+        if (marks[i] === 'unreliable' || state === 'unreliable') marks[i] = 'unreliable';
+        else marks[i] = critical ? 'error' : issues.length ? 'warn' : 'ok';
+      }
+    }
+    const speak = this.fb.next(t);
+    return {
+      t,
+      stab,
+      analysis,
+      state,
+      stateLabel: STATE_LABELS[state],
+      reliable: state !== 'unreliable',
+      reason,
+      confidence,
+      angle,
+      correctReps: this.correct,
+      faultyReps: this.faulty,
+      marks,
+      stableLimbStill: stableStill,
+      feedback: this.fb.current(t),
+      speak,
+      events,
+      repElapsedMs: this.repStart === null ? null : t - this.repStart,
+    };
+  }
+
+  /** Tell the scheduler something was spoken outside it (rep counts), to keep gaps. */
+  noteSpoken(t: number) {
+    this.fb.noteSpoken(t);
+  }
+
+  summary(): EngineSummary {
+    return {
+      ...this.analyzer.summary(),
+      correctReps: this.correct,
+      faultyReps: this.faulty,
+      unreliableRatio: this.frames ? Math.round((this.unreliableFrames / this.frames) * 100) / 100 : 0,
+      stableLimbViolations: this.stableViolations,
+    };
+  }
+}
+
+function rawAsStabilized(f: PoseFrame): StabilizedFrame {
+  const reliability = f.landmarks.map((p) => ((p.visibility ?? 1) >= 0.5 ? 1 : 0));
+  return {
+    ...f,
+    raw: f.landmarks,
+    reliability,
+    tracks: f.landmarks.map(() => ({ rel: [0, 0], vel: [0, 0], speed: 0, acc: 0, displacement: null, direction: 0, reliability: 1, state: 'unknown', noise: 0 })),
+    bodyScale: 0,
+    globalSpeed: 0,
+    cameraMotion: false,
+    swapped: [],
+    rejections: [],
+    processingMs: 0,
+  };
+}
+
+/** Vertical extent of the reliable landmarks (normalized), or null. */
+function bodyHeight(s: StabilizedFrame): number | null {
+  const ys = s.landmarks.filter((_, i) => i >= 11 && s.reliability[i] > 0).map((p) => p.y);
+  const xs = s.landmarks.filter((_, i) => i >= 11 && s.reliability[i] > 0).map((p) => p.x);
+  if (ys.length < 6) return null;
+  return Math.max(Math.max(...ys) - Math.min(...ys), (Math.max(...xs) - Math.min(...xs)) * s.aspect * 0.75);
+}
+
+function nearEdge(s: StabilizedFrame, idxs: number[]): boolean {
+  return idxs.some((i) => {
+    const p = s.landmarks[i];
+    return p.x < 0.01 || p.x > 0.99 || p.y < 0.01 || p.y > 0.99;
+  });
+}

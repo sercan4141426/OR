@@ -82,3 +82,23 @@ export const ANKLE_NEUTRAL = 110;
 export function anklePlantarflexion(f: PoseFrame, side: Side, src: AngleSource): number {
   return jointAngle(toVec(f, idx(side, 'knee'), src), toVec(f, idx(side, 'ankle'), src), toVec(f, idx(side, 'foot'), src)) - ANKLE_NEUTRAL;
 }
+
+/**
+ * Signed hip extension in the sagittal plane (side view): positive when the thigh is behind
+ * the trunk line. Facing direction comes from the stance foot (toes point forward).
+ */
+export function hipExtensionSigned(f: PoseFrame, side: Side, src: AngleSource): number {
+  const other: Side = side === 'left' ? 'right' : 'left';
+  // the sign is decided in the image (sagittal) plane; the magnitude uses the requested source
+  const P = (i: number) => toVec(f, i, 'image2d');
+  const sh = P(idx(side, 'shoulder'));
+  const hip = P(idx(side, 'hip'));
+  const knee = P(idx(side, 'knee'));
+  const facing = Math.sign(P(idx(other, 'foot'))[0] - P(idx(other, 'heel'))[0]) || 1;
+  const down = sub(hip, sh);
+  const thigh = sub(knee, hip);
+  const cross = down[0] * thigh[1] - down[1] * thigh[0];
+  const behind = Math.sign(cross) * facing > 0;
+  const mag = vectorAngle(sub(toVec(f, idx(side, 'hip'), src), toVec(f, idx(side, 'shoulder'), src)), sub(toVec(f, idx(side, 'knee'), src), toVec(f, idx(side, 'hip'), src)));
+  return behind ? mag : -mag;
+}

@@ -1,0 +1,496 @@
+/**
+ * Pose stabilizer: turns raw per-frame landmarks into temporally consistent, confidence-aware
+ * landmarks with per-joint kinematics and still/moving classification.
+ *
+ * Pipeline per frame:
+ *  1. Body scale (torso length) -> all processing in scale-invariant "torso units".
+ *  2. Left/right identity check for leg and arm chains (temporal swap correction).
+ *  3. Per-landmark gating: low visibility -> unreliable (held, greyed); physiologically
+ *     impossible jumps -> rejected (held) for a few frames, then accepted with a filter reset.
+ *  4. Independent filter per landmark and axis (One Euro / adaptive Kalman / EMA / median).
+ *  5. Kinematics relative to the body root (mid shoulders + mid hips) so camera motion and whole
+ *     body shifts are separated from limb motion; global motion is reported separately.
+ *  6. Still/moving state per landmark with an adaptive noise-based deadband, separate enter/exit
+ *     thresholds (hysteresis) and multi-frame confirmation. While still, the displayed point is
+ *     held inside a small deadband; it is released immediately once motion is confirmed.
+ *  7. Segment length consistency (femur, tibia, humerus, forearm): sudden single-frame changes
+ *     mark the segment as unreliable (perspective-driven gradual changes are allowed).
+ */
+import type { Point3, Pose, PoseFrame } from '../types';
+import { LM } from '../landmarks';
+import { makeFilter, type FilterSettings, type ScalarFilter } from './filters';
+
+export type MotionState = 'still' | 'moving' | 'unknown';
+
+export interface LandmarkTrack {
+  /** Position in torso units relative to the body root. */
+  rel: [number, number];
+  /** Velocity (torso units / s) relative to the root. */
+  vel: [number, number];
+  speed: number;
+  acc: number;
+  /** Displacement from the calibration baseline (torso units), null before calibration. */
+  displacement: number | null;
+  /** Direction of motion in degrees (image plane, 0 = right, 90 = down). */
+  direction: number;
+  reliability: number;
+  state: MotionState;
+  /** Estimated noise std (torso units) used for the adaptive deadband. */
+  noise: number;
+}
+
+export type RejectReason = 'low_visibility' | 'jump' | 'segment_length' | 'lr_swap' | 'reacquired';
+
+export interface StabilizedFrame extends PoseFrame {
+  raw: Pose;
+  /** Per landmark reliability 0..1 (0 = do not use). */
+  reliability: number[];
+  tracks: LandmarkTrack[];
+  /** Body scale: torso length in normalized-height units. */
+  bodyScale: number;
+  /** Root (mid shoulders/hips) velocity in torso units/s: whole body or camera motion. */
+  globalSpeed: number;
+  /** True when the whole image moves coherently (camera moved / patient walked). */
+  cameraMotion: boolean;
+  /** Chains whose left/right identity was corrected in this frame. */
+  swapped: ('leg' | 'arm')[];
+  rejections: { index: number; reason: RejectReason }[];
+  processingMs: number;
+}
+
+export interface StabilizerConfig {
+  filter: FilterSettings;
+  minVisibility: number;
+  /** Max plausible landmark speed (torso units/s); faster single-frame jumps are rejected. */
+  maxSpeed: number;
+  maxRejectFrames: number;
+  /** After a tracking loss longer than this the landmark filter restarts. */
+  lostResetMs: number;
+  swapCorrection: boolean;
+  /** Still detection */
+  stillEnterSpeed: number;
+  stillExitK: number;
+  stillMinNoise: number;
+  /** Upper bound of the learned noise std (torso units). */
+  stillMaxNoise: number;
+  stillConfirmFrames: number;
+  /** Deadband (in units of noise std) applied to the displayed position while still. */
+  deadbandK: number;
+  /** Relative per-frame segment length change considered a glitch. */
+  segmentJump: number;
+  /** Root speed (torso units/s) above which coherent motion is treated as camera motion. */
+  cameraMotionSpeed: number;
+}
+
+/** Defaults chosen by the parameter search in scripts/tune-filters.ts (see FILTER_COMPARISON.md). */
+export const DEFAULT_STABILIZER: StabilizerConfig = {
+  filter: {
+    method: 'oneeuro',
+    oneEuro: { minCutoff: 0.8, beta: 0.6, dCutoff: 1.0 },
+    kalman: { q: 6, r: 0.02, adaptive: true },
+    emaAlpha: 0.35,
+    medianWindow: 5,
+  },
+  minVisibility: 0.5,
+  maxSpeed: 14,
+  maxRejectFrames: 3,
+  lostResetMs: 400,
+  swapCorrection: true,
+  stillEnterSpeed: 0.25,
+  stillExitK: 4,
+  stillMinNoise: 0.006,
+  stillMaxNoise: 0.025,
+  stillConfirmFrames: 3,
+  deadbandK: 2.5,
+  segmentJump: 0.35,
+  cameraMotionSpeed: 0.6,
+};
+
+export const RAW_CONFIG: StabilizerConfig = {
+  ...DEFAULT_STABILIZER,
+  filter: { ...DEFAULT_STABILIZER.filter, method: 'none' },
+  swapCorrection: false,
+  maxSpeed: 1e9,
+  deadbandK: 0,
+};
+
+const LEG_L = [LM.LEFT_HIP, LM.LEFT_KNEE, LM.LEFT_ANKLE, LM.LEFT_HEEL, LM.LEFT_FOOT_INDEX];
+const LEG_R = [LM.RIGHT_HIP, LM.RIGHT_KNEE, LM.RIGHT_ANKLE, LM.RIGHT_HEEL, LM.RIGHT_FOOT_INDEX];
+const ARM_L = [LM.LEFT_ELBOW, LM.LEFT_WRIST, LM.LEFT_PINKY, LM.LEFT_INDEX, LM.LEFT_THUMB];
+const ARM_R = [LM.RIGHT_ELBOW, LM.RIGHT_WRIST, LM.RIGHT_PINKY, LM.RIGHT_INDEX, LM.RIGHT_THUMB];
+export const SEGMENTS: [number, number, string][] = [
+  [LM.LEFT_HIP, LM.LEFT_KNEE, 'sol femur'],
+  [LM.LEFT_KNEE, LM.LEFT_ANKLE, 'sol tibia'],
+  [LM.RIGHT_HIP, LM.RIGHT_KNEE, 'sağ femur'],
+  [LM.RIGHT_KNEE, LM.RIGHT_ANKLE, 'sağ tibia'],
+  [LM.LEFT_SHOULDER, LM.LEFT_ELBOW, 'sol humerus'],
+  [LM.LEFT_ELBOW, LM.LEFT_WRIST, 'sol önkol'],
+  [LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, 'sağ humerus'],
+  [LM.RIGHT_ELBOW, LM.RIGHT_WRIST, 'sağ önkol'],
+];
+const ROOT = [LM.LEFT_SHOULDER, LM.RIGHT_SHOULDER, LM.LEFT_HIP, LM.RIGHT_HIP];
+
+interface LmState {
+  fx: ScalarFilter;
+  fy: ScalarFilter;
+  fz: ScalarFilter;
+  /** last accepted (filtered) position in torso units, absolute */
+  pos: [number, number] | null;
+  shown: [number, number] | null;
+  lastT: number;
+  lastSeenT: number;
+  rejectCount: number;
+  vel: [number, number];
+  acc: number;
+  state: MotionState;
+  stillCount: number;
+  moveCount: number;
+  anchor: [number, number] | null;
+  baseline: [number, number] | null;
+  noiseVar: number;
+  prevRel: [number, number] | null;
+  reliability: number;
+  reacquireUntil: number;
+}
+
+export class PoseStabilizer {
+  private st: LmState[] = [];
+  private scale: number | null = null;
+  private segLen = new Map<number, number>();
+  private rootPrev: [number, number] | null = null;
+  private rootT = 0;
+  private rootVel = 0;
+  private lastT: number | null = null;
+  private calibrating: { until: number; samples: [number, number][][] } | null = null;
+  swapCount = 0;
+  private swapRun: Record<'leg' | 'arm', number> = { leg: 0, arm: 0 };
+
+  constructor(public cfg: StabilizerConfig = DEFAULT_STABILIZER) {
+    this.reset();
+  }
+
+  reset() {
+    this.st = Array.from({ length: 33 }, () => this.newState());
+    this.scale = null;
+    this.segLen.clear();
+    this.rootPrev = null;
+    this.lastT = null;
+    this.swapCount = 0;
+    this.swapRun = { leg: 0, arm: 0 };
+  }
+
+  setConfig(cfg: StabilizerConfig) {
+    this.cfg = cfg;
+    this.reset();
+  }
+
+  private newState(): LmState {
+    return {
+      fx: makeFilter(this.cfg.filter),
+      fy: makeFilter(this.cfg.filter),
+      fz: makeFilter(this.cfg.filter),
+      pos: null,
+      shown: null,
+      lastT: 0,
+      lastSeenT: -1e9,
+      rejectCount: 0,
+      vel: [0, 0],
+      acc: 0,
+      state: 'unknown',
+      stillCount: 0,
+      moveCount: 0,
+      anchor: null,
+      baseline: null,
+      noiseVar: this.cfg.stillMinNoise ** 2,
+      prevRel: null,
+      reliability: 0,
+      reacquireUntil: 0,
+    };
+  }
+
+  /**
+   * Start a calibration window: the patient holds still; noise per landmark and the
+   * baseline positions are estimated from the samples.
+   */
+  startCalibration(tMs: number, durationMs = 2000) {
+    this.calibrating = { until: tMs + durationMs, samples: Array.from({ length: 33 }, () => []) };
+  }
+
+  get isCalibrating() {
+    return this.calibrating !== null;
+  }
+
+  /** Returns the noise std per landmark (torso units) measured during calibration. */
+  noiseStd(): number[] {
+    return this.st.map((s) => Math.sqrt(s.noiseVar));
+  }
+
+  process(frame: PoseFrame): StabilizedFrame {
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    const cfg = this.cfg;
+    const raw = frame.landmarks;
+    const a = frame.aspect;
+    const vis = (i: number) => raw[i]?.visibility ?? 1;
+    const P = (i: number): [number, number] => [raw[i].x * a, raw[i].y];
+
+    // 1. body scale from torso (mid-shoulder to mid-hip), robust slow update
+    const torso = () => {
+      const ms = [(P(11)[0] + P(12)[0]) / 2, (P(11)[1] + P(12)[1]) / 2];
+      const mh = [(P(23)[0] + P(24)[0]) / 2, (P(23)[1] + P(24)[1]) / 2];
+      return Math.hypot(ms[0] - mh[0], ms[1] - mh[1]);
+    };
+    if (ROOT.every((i) => vis(i) >= cfg.minVisibility)) {
+      const tl = torso();
+      if (tl > 0.02) this.scale = this.scale === null ? tl : this.scale + 0.02 * (tl - this.scale);
+    }
+    const S = this.scale ?? 0.3;
+    const U = (i: number): [number, number] => [P(i)[0] / S, P(i)[1] / S];
+
+    const dtFrame = this.lastT === null ? 1 / 30 : Math.max(1e-3, (frame.t - this.lastT) / 1000);
+    this.lastT = frame.t;
+
+    // 2. left/right identity correction (legs, arms) by temporal consistency
+    const swapped: ('leg' | 'arm')[] = [];
+    const meas: [number, number][] = raw.map((_, i) => U(i));
+    const visArr = raw.map((_, i) => vis(i));
+    if (cfg.swapCorrection) {
+      for (const [L, R, name] of [[LEG_L, LEG_R, 'leg'], [ARM_L, ARM_R, 'arm']] as const) {
+        // compare the two identity hypotheses against the tracked (filtered) positions;
+        // distal points only: hips/shoulders define the side and rarely swap
+        let straight = 0;
+        let cross = 0;
+        let n = 0;
+        for (let k = 1; k < L.length; k++) {
+          const pl = this.st[L[k]].pos;
+          const pr = this.st[R[k]].pos;
+          if (!pl || !pr || visArr[L[k]] < cfg.minVisibility || visArr[R[k]] < cfg.minVisibility) continue;
+          straight += dist(meas[L[k]], pl) + dist(meas[R[k]], pr);
+          cross += dist(meas[L[k]], pr) + dist(meas[R[k]], pl);
+          n++;
+        }
+        // limbs far apart enough for identity to be meaningful
+        let sep = 0;
+        for (let k = 1; k < L.length; k++) {
+          const pl = this.st[L[k]].pos;
+          const pr = this.st[R[k]].pos;
+          if (pl && pr) sep = Math.max(sep, dist(pl, pr));
+        }
+        const wantSwap = n >= 2 && sep > 0.15 && straight / n > 0.08 && cross < 0.6 * straight;
+        if (wantSwap && this.swapRun[name] < 12) {
+          for (let k = 1; k < L.length; k++) {
+            [meas[L[k]], meas[R[k]]] = [meas[R[k]], meas[L[k]]];
+            [visArr[L[k]], visArr[R[k]]] = [visArr[R[k]], visArr[L[k]]];
+          }
+          swapped.push(name);
+          this.swapCount++;
+          this.swapRun[name]++;
+        } else if (wantSwap) {
+          // the model has settled on the other identity for >12 frames: accept it and restart
+          for (let k = 1; k < L.length; k++) {
+            for (const i of [L[k], R[k]]) {
+              this.st[i].fx.reset();
+              this.st[i].fy.reset();
+              this.st[i].pos = null;
+              this.st[i].shown = null;
+              this.st[i].prevRel = null;
+            }
+          }
+          this.swapRun[name] = 0;
+        } else this.swapRun[name] = 0;
+      }
+    }
+
+    // 3-4. gating + filtering
+    const rejections: { index: number; reason: RejectReason }[] = [];
+    const reliability: number[] = new Array(33).fill(0);
+    const out: Point3[] = new Array(33);
+    for (let i = 0; i < 33; i++) {
+      const s = this.st[i];
+      const m = meas[i];
+      const v = visArr[i];
+      const lostFor = frame.t - s.lastSeenT;
+      if (v < cfg.minVisibility) {
+        rejections.push({ index: i, reason: 'low_visibility' });
+        const held = s.shown ?? m;
+        out[i] = this.toNorm(held, S, a, raw[i].z, v);
+        reliability[i] = 0;
+        s.state = 'unknown';
+        continue;
+      }
+      if (lostFor > cfg.lostResetMs && s.pos) {
+        // controlled restart after a tracking loss
+        s.fx.reset();
+        s.fy.reset();
+        s.fz.reset();
+        s.pos = null;
+        s.shown = null;
+        s.prevRel = null;
+        s.state = 'unknown';
+        s.reacquireUntil = frame.t + 300;
+        rejections.push({ index: i, reason: 'reacquired' });
+      }
+      s.lastSeenT = frame.t;
+      if (s.pos) {
+        const jump = dist(m, s.pos) / Math.max(dtFrame, 1 / 60);
+        if (jump > cfg.maxSpeed && s.rejectCount < cfg.maxRejectFrames) {
+          s.rejectCount++;
+          rejections.push({ index: i, reason: 'jump' });
+          out[i] = this.toNorm(s.shown ?? s.pos, S, a, raw[i].z, v);
+          reliability[i] = 0.3;
+          continue;
+        }
+        if (s.rejectCount >= cfg.maxRejectFrames) {
+          // persistent new position: accept it as real and restart the filter there
+          s.fx.reset();
+          s.fy.reset();
+        }
+      }
+      s.rejectCount = 0;
+      const fx = s.fx.filter(m[0], frame.t, v);
+      const fy = s.fy.filter(m[1], frame.t, v);
+      const fz = s.fz.filter(raw[i].z, frame.t, v);
+      s.pos = [fx, fy];
+      s.lastT = frame.t;
+      reliability[i] = Math.min(1, (v - cfg.minVisibility) / (0.9 - cfg.minVisibility) * 0.5 + 0.5) * (frame.t < s.reacquireUntil ? 0.6 : 1);
+      out[i] = { x: 0, y: 0, z: fz, visibility: v };
+    }
+
+    // 5. root motion (camera / whole body)
+    const rootPts = ROOT.filter((i) => reliability[i] > 0 && this.st[i].pos);
+    let root: [number, number] | null = null;
+    if (rootPts.length >= 3) {
+      root = [0, 0];
+      for (const i of rootPts) {
+        root[0] += this.st[i].pos![0] / rootPts.length;
+        root[1] += this.st[i].pos![1] / rootPts.length;
+      }
+      if (this.rootPrev) {
+        const sp = dist(root, this.rootPrev) / Math.max(1e-3, (frame.t - this.rootT) / 1000);
+        this.rootVel = 0.6 * sp + 0.4 * this.rootVel;
+      }
+      this.rootPrev = root;
+      this.rootT = frame.t;
+    }
+    const cameraMotion = this.rootVel > cfg.cameraMotionSpeed;
+
+    // 6. kinematics + still state + deadband display
+    const tracks: LandmarkTrack[] = new Array(33);
+    for (let i = 0; i < 33; i++) {
+      const s = this.st[i];
+      if (reliability[i] === 0 || !s.pos || !root) {
+        tracks[i] = { rel: [0, 0], vel: [0, 0], speed: 0, acc: 0, displacement: null, direction: 0, reliability: reliability[i], state: 'unknown', noise: Math.sqrt(s.noiseVar) };
+        if (out[i] && out[i].x === 0 && out[i].y === 0 && s.pos) out[i] = this.toNorm(s.pos, S, a, out[i].z, out[i].visibility ?? 1);
+        else if (out[i] && out[i].x === 0 && out[i].y === 0) out[i] = this.toNorm(meas[i], S, a, raw[i].z, visArr[i]);
+        continue;
+      }
+      const rel: [number, number] = [s.pos[0] - root[0], s.pos[1] - root[1]];
+      let speed = 0;
+      if (s.prevRel) {
+        const vx = (rel[0] - s.prevRel[0]) / dtFrame;
+        const vy = (rel[1] - s.prevRel[1]) / dtFrame;
+        const nv: [number, number] = [0.5 * vx + 0.5 * s.vel[0], 0.5 * vy + 0.5 * s.vel[1]];
+        const acc = Math.hypot(nv[0] - s.vel[0], nv[1] - s.vel[1]) / dtFrame;
+        s.acc = 0.5 * acc + 0.5 * s.acc;
+        s.vel = nv;
+        speed = Math.hypot(nv[0], nv[1]);
+      }
+      s.prevRel = rel;
+
+      // calibration samples
+      if (this.calibrating) this.calibrating.samples[i].push(rel);
+
+      // state machine with hysteresis
+      const noise = Math.max(Math.sqrt(s.noiseVar), cfg.stillMinNoise);
+      if (s.state !== 'still') {
+        s.stillCount = speed < cfg.stillEnterSpeed ? s.stillCount + 1 : 0;
+        if (s.stillCount >= cfg.stillConfirmFrames * 2) {
+          s.state = 'still';
+          s.anchor = rel;
+          s.moveCount = 0;
+        } else if (s.state === 'unknown') s.state = 'moving';
+      } else {
+        const d = dist(rel, s.anchor!);
+        s.moveCount = d > cfg.stillExitK * noise ? s.moveCount + 1 : 0;
+        if (s.moveCount >= cfg.stillConfirmFrames) {
+          s.state = 'moving';
+          s.stillCount = 0;
+        } else {
+          // learn noise while still, only from residuals that are clearly noise (d < 2 sigma);
+          // larger residuals may be the start of a slow real movement and must not inflate the
+          // deadband (that feedback loop would lock the joint as "still")
+          if (d < 2 * noise) s.noiseVar = Math.min(0.98 * s.noiseVar + 0.02 * d * d, cfg.stillMaxNoise ** 2);
+          // slow anchor drift follow
+          s.anchor = [s.anchor![0] + 0.02 * (rel[0] - s.anchor![0]), s.anchor![1] + 0.02 * (rel[1] - s.anchor![1])];
+        }
+      }
+
+      // displayed position: deadband while still, immediate follow while moving
+      const target = s.pos;
+      if (!s.shown || s.state !== 'still' || cfg.deadbandK <= 0) s.shown = target;
+      else {
+        const db = cfg.deadbandK * noise;
+        const dx = target[0] - s.shown[0];
+        const dy = target[1] - s.shown[1];
+        const dd = Math.hypot(dx, dy);
+        if (dd > db) {
+          const k = (dd - db) / dd;
+          s.shown = [s.shown[0] + dx * k, s.shown[1] + dy * k];
+        }
+      }
+      out[i] = this.toNorm(s.shown, S, a, out[i].z, out[i].visibility ?? 1);
+      tracks[i] = {
+        rel,
+        vel: s.vel,
+        speed,
+        acc: s.acc,
+        displacement: s.baseline ? dist(rel, s.baseline) : null,
+        direction: (Math.atan2(s.vel[1], s.vel[0]) * 180) / Math.PI,
+        reliability: reliability[i],
+        state: s.state,
+        noise,
+      };
+    }
+
+    // finish calibration
+    if (this.calibrating && frame.t >= this.calibrating.until) {
+      this.calibrating.samples.forEach((smp, i) => {
+        if (smp.length < 8) return;
+        const mx = smp.reduce((q, p) => q + p[0], 0) / smp.length;
+        const my = smp.reduce((q, p) => q + p[1], 0) / smp.length;
+        const v = smp.reduce((q, p) => q + (p[0] - mx) ** 2 + (p[1] - my) ** 2, 0) / smp.length;
+        this.st[i].noiseVar = Math.min(Math.max(v, cfg.stillMinNoise ** 2), cfg.stillMaxNoise ** 2);
+        this.st[i].baseline = [mx, my];
+      });
+      this.calibrating = null;
+    }
+
+    // 7. segment length consistency
+    for (const [p, q] of SEGMENTS) {
+      if (reliability[p] === 0 || reliability[q] === 0) continue;
+      const L = Math.hypot(out[p].x * a - out[q].x * a, out[p].y - out[q].y) / S;
+      const exp = this.segLen.get(p * 100 + q);
+      if (exp !== undefined && Math.abs(L - exp) / exp > cfg.segmentJump) {
+        reliability[p] = Math.min(reliability[p], 0.2);
+        reliability[q] = Math.min(reliability[q], 0.2);
+        rejections.push({ index: q, reason: 'segment_length' });
+        tracks[q].reliability = 0.2;
+      } else {
+        this.segLen.set(p * 100 + q, exp === undefined ? L : exp + 0.08 * (L - exp));
+      }
+    }
+    for (const sw of swapped) for (const i of sw === 'leg' ? LEG_L : ARM_L) rejections.push({ index: i, reason: 'lr_swap' });
+
+    // expose reliability through visibility so downstream gating stays uniform
+    const landmarks = out.map((p, i) => ({ ...p, visibility: Math.min(p.visibility ?? 1, reliability[i] === 0 ? 0 : Math.max(reliability[i], cfg.minVisibility)) }));
+    const processingMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
+    return { ...frame, landmarks, raw, reliability, tracks, bodyScale: S, globalSpeed: this.rootVel, cameraMotion, swapped, rejections, processingMs };
+  }
+
+  private toNorm(p: [number, number], S: number, a: number, z: number, v: number): Point3 {
+    return { x: (p[0] * S) / a, y: p[1] * S, z, visibility: v };
+  }
+}
+
+function dist(a: [number, number], b: [number, number]) {
+  return Math.hypot(a[0] - b[0], a[1] - b[1]);
+}

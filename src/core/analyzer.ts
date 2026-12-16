@@ -116,6 +116,15 @@ export class ExerciseAnalyzer {
     return this.counter.count;
   }
 
+  /** Flag an externally detected issue (e.g. stable limb moved) on the current repetition. */
+  flagIssue(id: FormIssueId): void {
+    this.counter.flag(id);
+  }
+
+  get phase(): RepPhase {
+    return this.counter.currentPhase;
+  }
+
   isVisible(frame: PoseFrame): boolean {
     return this.def.required(this.side).every((i) => visibilityOf(frame.landmarks[i]) >= this.minVis);
   }

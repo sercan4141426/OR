@@ -13,4 +13,6 @@ if (!existsSync(src)) {
 }
 mkdirSync(dst, { recursive: true });
 cpSync(src, dst, { recursive: true });
+// ES module bundle for standalone developer pages (public/dev/*.html)
+cpSync(join(root, 'node_modules/@mediapipe/tasks-vision/vision_bundle.mjs'), join(root, 'public/mediapipe/vision_bundle.mjs'));
 console.log('[copy-mediapipe] WASM copied to public/mediapipe/wasm');

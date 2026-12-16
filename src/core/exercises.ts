@@ -2,6 +2,7 @@ import type { AngleSource, PoseFrame, Side, SideSetting } from './types';
 import type { RegionId } from './regions';
 import { idx, otherSide } from './landmarks';
 import {
+  hipExtensionSigned,
   anklePlantarflexion,
   hipExtensionAngle,
   hipFlexion,
@@ -26,6 +27,10 @@ export type ExerciseId =
   | 'straight_leg_raise'
   | 'glute_bridge'
   | 'heel_raise'
+  | 'short_arc_quad'
+  | 'sit_to_stand'
+  | 'hip_flexion_standing'
+  | 'hip_extension_standing'
   // guided (timer + voice, no angle tracking)
   | 'ankle_pumps'
   | 'quad_set'
@@ -33,7 +38,8 @@ export type ExerciseId =
   | 'abdominal_bracing'
   | 'single_leg_balance'
   | 'wall_sit'
-  | 'step_up';
+  | 'step_up'
+  | 'hamstring_set';
 
 export type FormIssueId =
   | 'trunk_lean'
@@ -44,6 +50,7 @@ export type FormIssueId =
   | 'asymmetry'
   | 'too_fast'
   | 'knee_lag'
+  | 'stable_limb_moved'
   | 'wrong_view';
 
 export type CameraView = 'front' | 'side';
@@ -165,6 +172,7 @@ export const FORM_MESSAGES: Record<FormIssueId, string> = {
   asymmetry: 'Ağırlığı iki bacağa eşit dağıtın.',
   too_fast: 'Hareketi daha yavaş ve kontrollü yapın.',
   knee_lag: 'Dizinizi tamamen düz tutun.',
+  stable_limb_moved: 'Diğer bacağınızı sabit tutun.',
   wrong_view: 'Kamera açısını talimata göre ayarlayın.',
 };
 
@@ -245,8 +253,8 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
   },
   knee_extension_seated: {
     id: 'knee_extension_seated',
-    name: 'Oturarak Diz Ekstansiyonu',
-    shortName: 'Diz Ekstansiyonu',
+    name: 'Oturarak Diz Ekstansiyonu (Long Arc Quad)',
+    shortName: 'Long Arc Quad',
     region: 'diz',
     posture: 'seated',
     holdSec: 2,
@@ -521,6 +529,123 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     chain: (s) => [idx(s, 'knee'), idx(s, 'ankle'), idx(s, 'foot')],
     formChecks: [kneeLag(20)],
   },
+  short_arc_quad: {
+    id: 'short_arc_quad',
+    name: 'Kısa Arkta Kuadriseps (Short Arc Quad)',
+    shortName: 'Short Arc Quad',
+    region: 'diz',
+    posture: 'supine',
+    holdSec: 3,
+    programs: ['acl'],
+    description: 'Sırtüstü, dizin altında rulo havlu varken topuğunuzu kaldırıp dizinizi tamamen düzleştirin.',
+    instructions: [
+      'Telefonu yan tarafınıza, yer hizasına yakın, 2 metre uzağa yerleştirin.',
+      'Sırtüstü uzanın; ameliyatlı dizinizin altına rulo havlu ya da yastık koyun.',
+      'Dizinizin altı havluya değerken topuğunuzu kaldırıp dizinizi tamamen düzleştirin.',
+      '3 saniye tutun, yavaşça indirin. Diğer bacağınız sabit kalsın.',
+    ],
+    view: 'side',
+    sideMode: 'unilateral',
+    angleLabel: 'Diz fleksiyon açısı (0° = tam düz)',
+    direction: 'decrease',
+    restAngle: 30,
+    defaultTarget: 3,
+    normalRange: [0, 30],
+    minRepMs: 1500,
+    required: legs,
+    measure: kneeFlexion,
+    chain: (s) => [idx(s, 'hip'), idx(s, 'knee'), idx(s, 'ankle')],
+    formChecks: [],
+  },
+  sit_to_stand: {
+    id: 'sit_to_stand',
+    name: 'Oturup Kalkma (Sit to Stand)',
+    shortName: 'Oturup Kalkma',
+    region: 'diz',
+    posture: 'standing',
+    programs: ['acl'],
+    description: 'Sandalyeden ellerinizi kullanmadan, ağırlığı iki bacağa eşit vererek kalkın ve kontrollü oturun.',
+    instructions: [
+      'Telefonu yan tarafınıza, bel hizasına, 2-3 metre uzağa yerleştirin; sandalye ile birlikte tüm vücudunuz görünsün.',
+      'Sandalyenin önüne oturun, ayaklarınız kalça genişliğinde ve yerde olsun.',
+      'Gövdenizi hafifçe öne eğip ağırlığı iki bacağa eşit vererek ayağa kalkın.',
+      'Kontrollü şekilde, oturmadan hemen önce yavaşlayarak geri oturun.',
+    ],
+    view: 'side',
+    sideMode: 'bilateral',
+    angleLabel: 'Diz fleksiyon açısı (kameraya bakan bacak)',
+    direction: 'decrease',
+    restAngle: 90,
+    defaultTarget: 8,
+    normalRange: [0, 135],
+    minRepMs: 2000,
+    required: legs,
+    measure: kneeFlexion,
+    chain: (s) => [idx(s, 'hip'), idx(s, 'knee'), idx(s, 'ankle')],
+    formChecks: [asymmetry],
+  },
+  hip_flexion_standing: {
+    id: 'hip_flexion_standing',
+    name: 'Ayakta Kalça Fleksiyonu (Marş)',
+    shortName: 'Kalça Fleksiyonu',
+    region: 'kalca',
+    posture: 'standing',
+    holdSec: 1,
+    programs: ['acl'],
+    description: 'Ayakta, bir yere tutunarak dizinizi bükülü şekilde öne doğru kaldırın (yerinde marş).',
+    instructions: [
+      'Telefonu yan tarafınıza, bel hizasına, 2-3 metre uzağa yerleştirin.',
+      'Bir sandalyeye tutunarak dik durun.',
+      'Ameliyatlı bacağınızın dizini kalça hizasına doğru öne kaldırın; destek bacağınız sabit kalsın.',
+      'Gövdenizi geriye yatırmadan yavaşça indirin.',
+    ],
+    view: 'side',
+    sideMode: 'unilateral',
+    angleLabel: 'Kalça fleksiyon açısı',
+    direction: 'increase',
+    restAngle: 3,
+    defaultTarget: 70,
+    normalRange: [0, 120],
+    minRepMs: 1500,
+    required: (s) => [idx(s, 'shoulder'), ...legs(s)],
+    measure: hipFlexion,
+    chain: (s) => [idx(s, 'shoulder'), idx(s, 'hip'), idx(s, 'knee')],
+    formChecks: [trunkForwardLean],
+  },
+  hip_extension_standing: {
+    id: 'hip_extension_standing',
+    name: 'Ayakta Kalça Ekstansiyonu',
+    shortName: 'Kalça Ekstansiyonu',
+    region: 'kalca',
+    posture: 'standing',
+    holdSec: 1,
+    programs: ['acl'],
+    description: 'Ayakta, bir yere tutunarak dizinizi düz tutup bacağınızı geriye doğru götürün.',
+    instructions: [
+      'Telefonu yan tarafınıza, bel hizasına, 2-3 metre uzağa yerleştirin.',
+      'Sandalyenin arkasına tutunarak dik durun.',
+      'Dizinizi bükmeden ameliyatlı bacağınızı geriye götürün; belinizi çukurlaştırmayın, gövdeniz öne eğilmesin.',
+      'Yavaşça başlangıç pozisyonuna dönün.',
+    ],
+    view: 'side',
+    sideMode: 'unilateral',
+    angleLabel: 'Kalça ekstansiyon açısı',
+    direction: 'increase',
+    restAngle: 0,
+    defaultTarget: 15,
+    normalRange: [0, 30],
+    minRepMs: 1500,
+    required: (s) => [idx(s, 'shoulder'), ...legs(s), idx(otherSide(s), 'heel'), idx(otherSide(s), 'foot')],
+    measure: hipExtensionSigned,
+    chain: (s) => [idx(s, 'shoulder'), idx(s, 'hip'), idx(s, 'knee')],
+    formChecks: [kneeLag(15), { id: 'trunk_forward_lean', minProgress: 0.4, test: ({ frame }) => trunkInclination(frame) > 15 }],
+  },
+  hamstring_set: guided({
+    id: 'hamstring_set', name: 'Hamstring Kasılması (Hamstring Set)', shortName: 'Hamstring Set', region: 'hamstring', posture: 'supine',
+    description: 'Dizler hafif bükülü yatarken topuğunuzu yere bastırıp arka uyluk kaslarınızı hareket etmeden kasın.',
+    instructions: ['Sırtüstü uzanın, ameliyatlı dizinizi hafifçe bükün.', 'Topuğunuzu yere doğru bastırın ve kalçanıza doğru çekiyormuş gibi arka uyluğunuzu kasın; bacağınız yer değiştirmesin.', 'Kasılmayı tutun.', 'Gevşeyin ve tekrarlayın.'],
+    holdSec: 5, restSec: 3, cue: 'Topuğunuzu bastırın', release: 'Gevşeyin',
+  }),
   ankle_pumps: guided({
     id: 'ankle_pumps', name: 'Ayak Bileği Pompası', shortName: 'Ayak Pompası', region: 'baldir', posture: 'supine',
     description: 'Ayak bileğinizi yukarı-aşağı hareket ettirerek dolaşımı artırın ve şişliği azaltın.',
