@@ -5,6 +5,9 @@ on:
     branches: [main, 'claude/**']
   pull_request:
   workflow_dispatch:
+  schedule:
+    # refresh the v2 preview regularly even without a push to the default branch
+    - cron: '17 */6 * * *'
 
 permissions:
   contents: read
@@ -28,6 +31,15 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Preview of the v2 development branch at <site>/v2/ (the live demo stays at the root)
+      - name: Build v2 preview
+        run: |
+          if git ls-remote --exit-code --heads origin claude/v2-motion-engine >/dev/null; then
+            git fetch --depth 1 origin claude/v2-motion-engine
+            git worktree add ../v2 FETCH_HEAD
+            (cd ../v2 && npm ci && npm run build)
+            mkdir -p dist/v2 && cp -r ../v2/dist/. dist/v2/
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
