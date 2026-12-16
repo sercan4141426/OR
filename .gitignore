@@ -6,3 +6,4 @@ playwright-report
 *.log
 .DS_Store
 tsconfig.tsbuildinfo
+dist-artifact

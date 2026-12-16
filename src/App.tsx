@@ -9,6 +9,7 @@ import { ImportProgram } from './ui/pages/ImportProgram';
 import { DoctorGate } from './ui/pages/DoctorGate';
 import { DoctorDashboard } from './ui/pages/DoctorDashboard';
 import { DoctorPatient } from './ui/pages/DoctorPatient';
+import iconUrl from './assets/icon.svg';
 
 function Page({ parts }: { parts: string[] }) {
   const [a, b, c, d] = parts;
@@ -43,13 +44,18 @@ export function App() {
     <div className="app">
       <header className="topbar">
         <a className="brand" href="#/">
-          <img src="./icons/icon-192.png" alt="" />
+          <img src={iconUrl} alt="" />
           <span>OrthoRehab AI</span>
         </a>
         <span className="spacer" />
         {parts[0] === 'doctor' && <span className="badge">Doktor paneli</span>}
         {parts[0] === 'patient' && parts[1] && <span className="badge">Hasta</span>}
       </header>
+      {import.meta.env.MODE === 'artifact' && (
+        <div className="notice warn small" style={{ marginBottom: 12 }}>
+          Önizleme sürümü: bu sayfada kamera ve dosya paylaşımı kapalıdır; egzersizleri “Sentetik demo” ile deneyin. Kameralı tam sürüm GitHub Pages üzerinden açılır.
+        </div>
+      )}
       <main>
         <Page parts={parts} />
       </main>

@@ -47,7 +47,7 @@ export function ExerciseSession(p: SessionProps) {
   const totalReps = p.targetReps * sets;
   const side = p.side === 'bilateral' ? 'left' : p.side;
   const [stage, setStage] = useState<Stage>('setup');
-  const [sourceKind, setSourceKind] = useState<SourceKind>('camera');
+  const [sourceKind, setSourceKind] = useState<SourceKind>(import.meta.env.MODE === 'artifact' ? 'synthetic' : 'camera');
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
   const [voice, setVoice] = useState(true);
   const [simulateFaults, setSimulateFaults] = useState(false);
