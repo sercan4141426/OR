@@ -32,7 +32,7 @@ describe('DataStore', () => {
     const id = seedDemo(s);
     const sessions = s.listSessions(id);
     expect(sessions.length).toBeGreaterThan(15);
-    const trend = romTrend(sessions, 'knee_flexion_standing');
+    const trend = romTrend(sessions, 'heel_slide');
     expect(trend[trend.length - 1].value).toBeGreaterThan(trend[0].value + 20);
     const adh = adherence(sessions, s.listAssignments(id));
     expect(adh).not.toBeNull();

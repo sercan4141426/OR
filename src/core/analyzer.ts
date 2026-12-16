@@ -22,6 +22,9 @@ export type AnalyzerEvent =
   | { type: 'partial'; peakAngle: number }
   | { type: 'issue'; issue: FormIssueId }
   | { type: 'target_reached' }
+  | { type: 'hold_start'; holdSec: number }
+  | { type: 'hold_tick'; second: number }
+  | { type: 'hold_done' }
   | { type: 'visibility_lost' }
   | { type: 'complete' };
 
@@ -58,6 +61,11 @@ export interface SessionSummary {
   qualityScore: number;
   /** Downsampled [seconds, angle] samples for charting. */
   timeline: [number, number][];
+  /** Smallest / largest smoothed angle seen in the session (e.g. extension deficit at rest). */
+  minAngle?: number | null;
+  maxAngle?: number | null;
+  /** 'guided' sessions have no angle data. */
+  mode?: 'tracked' | 'guided';
 }
 
 export class ExerciseAnalyzer {
@@ -82,6 +90,9 @@ export class ExerciseAnalyzer {
   private timeline: [number, number][] = [];
   private lastAngle: number | null = null;
   private window: number[] = [];
+  private holdStart: number | null = null;
+  private holdTicks = 0;
+  private holdDone = false;
   private targetAnnounced = false;
   private completeAnnounced = false;
 
@@ -173,6 +184,29 @@ export class ExerciseAnalyzer {
       events.push({ type: 'target_reached' });
     }
     if (upd.phase === 'rest') this.targetAnnounced = false;
+    // End-range hold counting (e.g. "hold for 3 seconds")
+    const holdSec = this.def.holdSec ?? 0;
+    if (holdSec > 0) {
+      const inHold = upd.phase !== 'rest' && upd.progress >= 0.85;
+      if (inHold && this.holdStart === null && !this.holdDone) {
+        this.holdStart = frame.t;
+        this.holdTicks = 0;
+        events.push({ type: 'hold_start', holdSec });
+      } else if (inHold && this.holdStart !== null) {
+        const sec = Math.floor((frame.t - this.holdStart) / 1000);
+        if (sec > this.holdTicks && sec < holdSec) {
+          this.holdTicks = sec;
+          events.push({ type: 'hold_tick', second: sec });
+        } else if (sec >= holdSec) {
+          this.holdDone = true;
+          this.holdStart = null;
+          events.push({ type: 'hold_done' });
+        }
+      } else if (!inHold) {
+        this.holdStart = null;
+      }
+      if (upd.phase === 'rest') this.holdDone = false;
+    }
     if (upd.completed) {
       for (const issue of upd.completed.formIssues) {
         const id = issue as FormIssueId;
@@ -245,6 +279,9 @@ export class ExerciseAnalyzer {
       trackedRatio: this.frames ? Math.round((this.trackedFrames / this.frames) * 100) / 100 : 0,
       qualityScore: quality,
       timeline: this.timeline,
+      minAngle: this.timeline.length ? Math.min(...this.timeline.map((x) => x[1])) : null,
+      maxAngle: this.timeline.length ? Math.max(...this.timeline.map((x) => x[1])) : null,
+      mode: 'tracked',
     };
   }
 }

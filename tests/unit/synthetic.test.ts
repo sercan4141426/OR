@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildWorldPose, generateSequence, neutralPose, neutralFrame } from '../../src/core/synthetic';
-import { EXERCISE_LIST, getExercise } from '../../src/core/exercises';
+import { TRACKED_EXERCISES as EXERCISE_LIST, getExercise } from '../../src/core/exercises';
 import { frontalityRatio } from '../../src/core/metrics';
 
 describe('synthetic skeleton', () => {

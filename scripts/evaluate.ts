@@ -4,7 +4,7 @@
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { ExerciseAnalyzer } from '../src/core/analyzer';
-import { EXERCISE_LIST, type ExerciseId, type FormIssueId } from '../src/core/exercises';
+import { TRACKED_EXERCISES as EXERCISE_LIST, type ExerciseId, type FormIssueId } from '../src/core/exercises';
 import { generateSequence, type Compensation } from '../src/core/synthetic';
 import type { AngleSource } from '../src/core/types';
 

@@ -1,6 +1,7 @@
 import type { ExerciseId } from '../core/exercises';
 import type { SessionSummary } from '../core/analyzer';
 import type { SideSetting } from '../core/types';
+import type { AclInfo } from '../core/acl/protocol';
 
 export interface Patient {
   id: string;
@@ -10,6 +11,8 @@ export interface Patient {
   surgeryDate?: string;
   affectedSide: SideSetting;
   notes?: string;
+  /** ACL reconstruction details (present for ÖÇB patients). */
+  acl?: AclInfo;
   /** Short code the patient can use to open their profile. */
   accessCode: string;
   createdAt: string;
@@ -27,6 +30,8 @@ export interface Assignment {
   notes?: string;
   active: boolean;
   createdAt: string;
+  /** Protocol phase that generated this assignment (absent = added manually). */
+  phase?: number;
 }
 
 export interface SessionRecord {

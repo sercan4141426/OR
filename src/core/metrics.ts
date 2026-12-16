@@ -64,3 +64,21 @@ export function shoulderEarGap(f: PoseFrame, side: Side): number {
 export function upperArmDeviation(f: PoseFrame, side: Side, src: AngleSource): number {
   return shoulderElevation(f, side, src);
 }
+
+/** Hip flexion when lying supine (straight leg raise): thigh relative to the trunk line. */
+export function hipFlexion(f: PoseFrame, side: Side, src: AngleSource): number {
+  return 180 - jointAngle(toVec(f, idx(side, 'shoulder'), src), toVec(f, idx(side, 'hip'), src), toVec(f, idx(side, 'knee'), src));
+}
+
+/** Trunk-thigh angle at the hip (180 = hips fully extended, used for the glute bridge). */
+export function hipExtensionAngle(f: PoseFrame, side: Side, src: AngleSource): number {
+  return jointAngle(toVec(f, idx(side, 'shoulder'), src), toVec(f, idx(side, 'hip'), src), toVec(f, idx(side, 'knee'), src));
+}
+
+/** Neutral knee-ankle-toe angle (foot at 90 deg to the shank, toe landmark slightly below the ankle). */
+export const ANKLE_NEUTRAL = 110;
+
+/** Ankle plantarflexion (heel raise, ankle pumps): 0 = neutral. */
+export function anklePlantarflexion(f: PoseFrame, side: Side, src: AngleSource): number {
+  return jointAngle(toVec(f, idx(side, 'knee'), src), toVec(f, idx(side, 'ankle'), src), toVec(f, idx(side, 'foot'), src)) - ANKLE_NEUTRAL;
+}

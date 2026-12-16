@@ -1,48 +1,68 @@
 import { ExerciseAnalyzer } from '../core/analyzer';
 import { generateSequence } from '../core/synthetic';
+import { getExercise } from '../core/exercises';
+import { guidedSummary } from '../core/guided';
 import type { DataStore } from './store';
+import { applyAclProgram } from './aclProgram';
 
-/** Seeds a demo patient with a program and two weeks of synthetic session history. */
+/** Seeds a demo ACL-reconstruction patient (3.5 weeks post-op) with synthetic session history. */
 export function seedDemo(store: DataStore, now = new Date()): string {
+  const surgery = new Date(now.getTime() - 24 * 86400000);
   const p = store.addPatient({
     name: 'Demo Hasta (Ayşe Y.)',
-    birthYear: 1968,
-    diagnosis: 'Sağ total diz artroplastisi (TKA) sonrası rehabilitasyon',
-    surgeryDate: new Date(now.getTime() - 28 * 86400000).toISOString().slice(0, 10),
+    birthYear: 1994,
+    diagnosis: 'Sağ diz ön çapraz bağ rekonstrüksiyonu (hamstring greft)',
+    surgeryDate: surgery.toISOString().slice(0, 10),
     affectedSide: 'right',
+    acl: { surgeryDate: `${surgery.getFullYear()}-${String(surgery.getMonth() + 1).padStart(2, '0')}-${String(surgery.getDate()).padStart(2, '0')}`, graft: 'hamstring', meniscusRepair: false },
     notes: 'Sentetik verilerle oluşturulmuş örnek hasta.',
     accessCode: 'DEMO01',
   });
-  const created = new Date(now.getTime() - 14 * 86400000).toISOString();
-  const a1 = store.addAssignment({ patientId: p.id, exerciseId: 'knee_flexion_standing', side: 'right', targetAngle: 100, targetReps: 10, sets: 2, timesPerDay: 2, active: true, createdAt: created });
-  const a2 = store.addAssignment({ patientId: p.id, exerciseId: 'knee_extension_seated', side: 'right', targetAngle: 5, targetReps: 10, sets: 2, timesPerDay: 1, active: true, createdAt: created });
-  store.addAssignment({ patientId: p.id, exerciseId: 'mini_squat', side: 'right', targetAngle: 45, targetReps: 8, sets: 1, timesPerDay: 1, active: true, createdAt: created });
 
-  for (let d = 13; d >= 1; d--) {
-    if (d % 5 === 0) continue; // a few missed days
+  // History of the last 3 weeks (before today's programme was generated)
+  const tracked = (exerciseId: 'heel_slide' | 'straight_leg_raise', peak: number, target: number, seed: number, rest?: number) => {
+    const seq = generateSequence({ exerciseId, side: 'right', reps: 10, peak, rest, peakJitter: 4, noise: 0.003, seed, repSec: 4 });
+    const an = new ExerciseAnalyzer({ exerciseId, side: 'right', targetAngle: target, targetReps: 10 });
+    seq.frames.forEach((f) => an.process(f));
+    return an.summary();
+  };
+  for (let d = 21; d >= 1; d--) {
+    if (d % 6 === 0) continue; // a few missed days
     const day = new Date(now.getTime() - d * 86400000);
     day.setHours(9, 30, 0, 0);
-    const progress = (13 - d) / 12;
-    const flex = 62 + 33 * progress;
-    const ext = 18 - 12 * progress;
-    for (const [asg, peak] of [[a1, flex], [a2, ext]] as const) {
-      const seq = generateSequence({ exerciseId: asg.exerciseId, side: 'right', reps: asg.targetReps, peak, peakJitter: 4, noise: 0.003, seed: d * 7 + peak });
-      const an = new ExerciseAnalyzer({ exerciseId: asg.exerciseId, side: 'right', targetAngle: asg.targetAngle, targetReps: asg.targetReps });
-      seq.frames.forEach((f) => an.process(f));
-      const summary = an.summary();
-      const start = new Date(day.getTime() + (asg === a2 ? 15 * 60000 : 0));
+    const progress = (21 - d) / 20;
+    const flex = 55 + 52 * progress;
+    const extLag = 12 - 10 * progress;
+    const pain = Math.max(1, Math.round(7 - 5 * progress));
+    const items = [
+      { id: 'heel_slide' as const, summary: tracked('heel_slide', flex, d > 7 ? 90 : 105, d * 3, extLag) },
+      { id: 'straight_leg_raise' as const, summary: tracked('straight_leg_raise', 30 + 12 * progress, 40, d * 5 + 1) },
+      { id: 'quad_set' as const, summary: guidedSummary(getExercise('quad_set'), 'right', 10, 10, 85) },
+    ];
+    items.forEach((it, i) => {
+      const start = new Date(day.getTime() + i * 10 * 60000);
       store.addSession({
         patientId: p.id,
-        assignmentId: asg.id,
-        exerciseId: asg.exerciseId,
+        exerciseId: it.id,
         startedAt: start.toISOString(),
-        endedAt: new Date(start.getTime() + summary.durationSec * 1000).toISOString(),
+        endedAt: new Date(start.getTime() + it.summary.durationSec * 1000).toISOString(),
         source: 'synthetic',
-        painBefore: Math.max(0, Math.round(6 - 4 * progress)),
-        painAfter: Math.max(0, Math.round(5 - 3.5 * progress)),
-        summary,
+        painBefore: pain,
+        painAfter: Math.max(0, pain - 1),
+        summary: it.summary,
       });
-    }
+    });
+  }
+  applyAclProgram(store, p.id, now);
+  // link today's history to the generated assignments so adherence is meaningful
+  const byExercise = new Map(store.listAssignments(p.id, true).map((a) => [a.exerciseId, a.id]));
+  const snap = store.snapshot();
+  store.merge({
+    sessions: snap.sessions.filter((s) => s.patientId === p.id).map((s) => ({ ...s, assignmentId: byExercise.get(s.exerciseId) })),
+  });
+  // assignments were created "today": backdate them so the 7-day adherence covers the history
+  for (const a of store.listAssignments(p.id, true)) {
+    store.updateAssignment(a.id, { createdAt: new Date(now.getTime() - 6 * 86400000).toISOString() });
   }
   return p.id;
 }

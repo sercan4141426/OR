@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ExerciseAnalyzer } from '../../src/core/analyzer';
-import { EXERCISE_LIST, type ExerciseId } from '../../src/core/exercises';
+import { TRACKED_EXERCISES as EXERCISE_LIST, type ExerciseId } from '../../src/core/exercises';
 import { generateSequence, type SequenceOptions } from '../../src/core/synthetic';
 import type { AngleSource } from '../../src/core/types';
 
@@ -134,5 +134,34 @@ describe('ExerciseAnalyzer - camera view validation', () => {
     const r = a.process(hidden);
     expect(r.visible).toBe(false);
     expect(r.events[0].type).toBe('visibility_lost');
+  });
+});
+
+describe('ExerciseAnalyzer - ACL exercises', () => {
+  it('counts end-range holds for heel slides', () => {
+    const { events, summary } = run({ exerciseId: 'heel_slide', reps: 3, peak: 95, holdSec: 3.5, repSec: 7 });
+    expect(summary.repCount).toBe(3);
+    expect(events.filter((e) => e.type === 'hold_start')).toHaveLength(3);
+    expect(events.filter((e) => e.type === 'hold_done')).toHaveLength(3);
+    expect(events.filter((e) => e.type === 'hold_tick').length).toBeGreaterThanOrEqual(6);
+  });
+  it('does not report a completed hold when the position is not kept', () => {
+    const { events } = run({ exerciseId: 'heel_slide', reps: 2, peak: 95, holdSec: 0, repSec: 2.6 });
+    expect(events.filter((e) => e.type === 'hold_done')).toHaveLength(0);
+  });
+  it('detects an extension lag during straight leg raises', () => {
+    const bad = run({ exerciseId: 'straight_leg_raise', reps: 3, compensation: { kneeLag: 25 }, noise: 0.002 }).summary;
+    const good = run({ exerciseId: 'straight_leg_raise', reps: 3, noise: 0.002 }).summary;
+    expect(bad.formIssueCounts.knee_lag).toBe(3);
+    expect(good.formIssueCounts.knee_lag).toBeUndefined();
+  });
+  it('measures glute bridge hip extension', () => {
+    const { summary, seq } = run({ exerciseId: 'glute_bridge', reps: 4, peak: 168, noise: 0.003 });
+    expect(summary.repCount).toBe(4);
+    expect(Math.abs(summary.bestAngle! - Math.max(...seq.truePeaks))).toBeLessThan(6);
+  });
+  it('measures heel raise plantarflexion and flags bent knees', () => {
+    expect(run({ exerciseId: 'heel_raise', reps: 4, peak: 35 }).summary.repCount).toBe(4);
+    expect(run({ exerciseId: 'heel_raise', reps: 3, peak: 35, compensation: { kneeLag: 40 } }).summary.formIssueCounts.knee_lag).toBe(3);
   });
 });

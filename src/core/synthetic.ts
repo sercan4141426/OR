@@ -28,7 +28,13 @@ export interface BodyPose {
   hipFlex: Limb4;
   hipAbd: Limb4;
   kneeFlex: Limb4;
+  /** Ankle plantarflexion (+) / dorsiflexion (-). */
+  anklePF: Limb4;
   seated: boolean;
+  /** Lying on the back (the standing-frame skeleton is rotated to horizontal). */
+  supine?: boolean;
+  /** Glute bridge: target shoulder-hip-knee angle (overrides leg/trunk kinematics). */
+  bridgeAngle?: number;
 }
 
 export function neutralPose(): BodyPose {
@@ -42,6 +48,7 @@ export function neutralPose(): BodyPose {
     hipFlex: zero(),
     hipAbd: zero(),
     kneeFlex: zero(),
+    anklePF: zero(),
     seated: false,
   };
 }
@@ -95,7 +102,7 @@ export function buildWorldPose(p: BodyPose): Vec3[] {
     const legRot = (v: Vec3) => rotX(rotZ(v, s * p.hipAbd[side]), hipFlex);
     const thighDir = legRot(DOWN);
     const shankDir = legRot(rotX(DOWN, -p.kneeFlex[side]));
-    const footDir = legRot(rotX(rotX(DOWN, 90), -p.kneeFlex[side]));
+    const footDir = legRot(rotX(rotX(DOWN, 90 - p.anklePF[side]), -p.kneeFlex[side]));
     const knee = add(hip, scale(thighDir, BODY.thigh));
     const ankle = add(knee, scale(shankDir, BODY.shank));
     pts[L ? LM.LEFT_HIP : LM.RIGHT_HIP] = hip;
@@ -118,7 +125,82 @@ export function buildWorldPose(p: BodyPose): Vec3[] {
   pts[LM.RIGHT_EAR] = head([-0.075, -0.2, 0]);
   pts[LM.MOUTH_LEFT] = head([0.025, -0.16, -0.09]);
   pts[LM.MOUTH_RIGHT] = head([-0.025, -0.16, -0.09]);
+  if (p.supine) {
+    // rotate the standing-frame body so it lies on its back: head -> +z (backward), face -> up (-y)
+    const lying = pts.map((v) => rotX(v, 90));
+    if (p.bridgeAngle !== undefined) return applyBridge(lying, p.bridgeAngle);
+    return lying;
+  }
   return pts;
+}
+
+/**
+ * Glute bridge kinematics for a supine skeleton: shoulders and feet stay on the floor,
+ * the pelvis lifts until the shoulder-hip-knee angle equals `target`. Solved per side
+ * with a two-link (thigh/shank) IK in the sagittal (z-y) plane.
+ */
+function applyBridge(lying: Vec3[], target: number): Vec3[] {
+  const out = lying.map((v) => [...v] as Vec3);
+  const sh = (lying[LM.LEFT_SHOULDER][2] + lying[LM.RIGHT_SHOULDER][2]) / 2;
+  // body coordinates: u = distance towards the feet along the floor, v = height above the floor
+  const S = { u: 0, v: 0 };
+  const footU = BODY.trunk + 0.47;
+  const A = { u: footU, v: 0.0 };
+  const solve = (alpha: number) => {
+    const H = { u: BODY.trunk * Math.cos(alpha), v: BODY.trunk * Math.sin(alpha) };
+    const dx = A.u - H.u;
+    const dy = A.v - H.v;
+    const d = Math.min(Math.hypot(dx, dy), BODY.thigh + BODY.shank - 1e-6);
+    const a = (BODY.thigh ** 2 - BODY.shank ** 2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, BODY.thigh ** 2 - a * a));
+    const mx = H.u + (a * dx) / d;
+    const my = H.v + (a * dy) / d;
+    // two IK solutions: take the knee pointing up (towards the ceiling)
+    const k1 = { u: mx + (h * dy) / d, v: my - (h * dx) / d };
+    const k2 = { u: mx - (h * dy) / d, v: my + (h * dx) / d };
+    const K = k1.v >= k2.v ? k1 : k2;
+    const v1 = [S.u - H.u, S.v - H.v];
+    const v2 = [K.u - H.u, K.v - H.v];
+    const ang = (Math.acos((v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(v1[0], v1[1]) * Math.hypot(v2[0], v2[1]))) * 180) / Math.PI;
+    return { H, K, ang };
+  };
+  let lo = 0;
+  let hi = (32 * Math.PI) / 180;
+  for (let i = 0; i < 40; i++) {
+    const m = (lo + hi) / 2;
+    if (solve(m).ang < target) lo = m;
+    else hi = m;
+  }
+  const { H, K } = solve((lo + hi) / 2);
+  // map body coordinates back to world: feet direction is -z, up is -y (floor at the shoulder height)
+  const floorY = (lying[LM.LEFT_SHOULDER][1] + lying[LM.RIGHT_SHOULDER][1]) / 2;
+  const toW = (x: number, u: number, v: number): Vec3 => [x, floorY - v, sh - u];
+  for (const side of ['left', 'right'] as Side[]) {
+    const L = side === 'left';
+    const x = sgn(side) * BODY.hipHalf;
+    out[L ? LM.LEFT_HIP : LM.RIGHT_HIP] = toW(x, H.u, H.v);
+    out[L ? LM.LEFT_KNEE : LM.RIGHT_KNEE] = toW(x, K.u, K.v);
+    out[L ? LM.LEFT_ANKLE : LM.RIGHT_ANKLE] = toW(x, A.u, A.v + 0.08);
+    out[L ? LM.LEFT_HEEL : LM.RIGHT_HEEL] = toW(x, A.u + 0.03, 0.02);
+    out[L ? LM.LEFT_FOOT_INDEX : LM.RIGHT_FOOT_INDEX] = toW(x, A.u + 0.2, 0.02);
+  }
+  // re-centre on the mid-hip like MediaPipe world landmarks
+  const mh: Vec3 = [0, (out[LM.LEFT_HIP][1] + out[LM.RIGHT_HIP][1]) / 2, (out[LM.LEFT_HIP][2] + out[LM.RIGHT_HIP][2]) / 2];
+  return out.map((v) => [v[0] - mh[0], v[1] - mh[1], v[2] - mh[2]] as Vec3);
+}
+
+/** Hip flexion (deg) that keeps the heel on the floor for a given knee flexion when lying supine. */
+export function heelOnFloorHip(kneeFlex: number): number {
+  let lo = 0;
+  let hi = 140;
+  const r = Math.PI / 180;
+  const ankleHeight = (h: number) => BODY.thigh * Math.sin(h * r) - BODY.shank * Math.sin((kneeFlex - h) * r);
+  for (let i = 0; i < 40; i++) {
+    const m = (lo + hi) / 2;
+    if (ankleHeight(m) > 0) hi = m;
+    else lo = m;
+  }
+  return (lo + hi) / 2;
 }
 
 export interface CameraSetup {
@@ -189,6 +271,8 @@ export interface Compensation {
   upperArmSwing?: number;
   /** Knee flexion deficit of the non-reference leg during squat (deg). */
   asymmetry?: number;
+  /** Knee flexion (extension lag) while the leg should be straight (deg). */
+  kneeLag?: number;
 }
 
 export interface SequenceOptions {
@@ -270,6 +354,63 @@ function poseFor(exerciseId: ExerciseId, side: Side, a: number, progress: number
       p.hipAbd[side] = a;
       p.trunkLateral = -s * (comp.trunkLateral ?? 0) * k;
       break;
+    case 'heel_slide':
+      p.supine = true;
+      p.kneeFlex[side] = a;
+      p.hipFlex[side] = heelOnFloorHip(a);
+      break;
+    case 'straight_leg_raise':
+      p.supine = true;
+      p.hipFlex[side] = a;
+      p.kneeFlex[side] = (comp.kneeLag ?? 0) * k;
+      p.hipFlex[other] = heelOnFloorHip(90);
+      p.kneeFlex[other] = 90;
+      break;
+    case 'glute_bridge':
+      p.supine = true;
+      p.bridgeAngle = a;
+      break;
+    case 'heel_raise':
+      p.anklePF.left = a;
+      p.anklePF.right = a;
+      p.kneeFlex[side] = (comp.kneeLag ?? 0) * k;
+      break;
+    // guided exercises: demonstration animations only (a = 0..1 progress)
+    case 'ankle_pumps':
+      p.supine = true;
+      p.anklePF.left = p.anklePF.right = -20 + 50 * k;
+      break;
+    case 'quad_set':
+      p.supine = true;
+      p.kneeFlex[side] = 6 * (1 - k);
+      p.anklePF[side] = -10 * k;
+      break;
+    case 'heel_prop':
+      p.supine = true;
+      p.hipFlex[side] = 6;
+      p.kneeFlex[side] = 4 * (1 - k);
+      break;
+    case 'abdominal_bracing':
+      p.supine = true;
+      p.hipFlex.left = p.hipFlex.right = heelOnFloorHip(90);
+      p.kneeFlex.left = p.kneeFlex.right = 90;
+      p.trunkForward = -2 * k;
+      break;
+    case 'single_leg_balance':
+      p.hipFlex[other] = 25 * k;
+      p.kneeFlex[other] = 80 * k;
+      p.kneeFlex[side] = 10 * k;
+      break;
+    case 'wall_sit':
+      p.kneeFlex.left = p.kneeFlex.right = 55 * k;
+      p.hipFlex.left = p.hipFlex.right = 50 * k;
+      break;
+    case 'step_up':
+      p.hipFlex[side] = 55 * (1 - k);
+      p.kneeFlex[side] = 65 * (1 - k);
+      p.hipFlex[other] = 15 * k;
+      p.kneeFlex[other] = 25 * k;
+      break;
   }
   return p;
 }
@@ -277,6 +418,11 @@ function poseFor(exerciseId: ExerciseId, side: Side, a: number, progress: number
 /** Vertical shift that keeps the feet on the ground for standing exercises. */
 function groundDrop(world: Vec3[], pose: BodyPose, neutralFootY: number): number {
   if (pose.seated) return 0;
+  if (pose.supine) {
+    // place the back on the floor and frame the lying body in the lower part of the image
+    const back = [LM.LEFT_SHOULDER, LM.RIGHT_SHOULDER, ...(pose.bridgeAngle === undefined ? [LM.LEFT_HIP, LM.RIGHT_HIP] : [])];
+    return 0.55 - Math.max(...back.map((i) => world[i][1]));
+  }
   const feet = [LM.LEFT_HEEL, LM.RIGHT_HEEL, LM.LEFT_FOOT_INDEX, LM.RIGHT_FOOT_INDEX, LM.LEFT_ANKLE, LM.RIGHT_ANKLE];
   const lowest = Math.max(...feet.map((i) => world[i][1]));
   return neutralFootY - lowest;
