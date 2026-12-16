@@ -12,6 +12,10 @@ src/
     repCounter.ts   Histerezisli durum makinesi (ilerleme uzayında; artan/azalan hareketler)
     analyzer.ts     ExerciseAnalyzer: görünürlük kapısı → ölçüm → filtre → form kontrolleri → tekrar → özet
     synthetic.ts    İleri kinematik iskelet + kamera projeksiyonu + gürültü/kayıp/kompansasyon üretimi
+                    (ayakta, oturarak, sırtüstü; köprü için iki bağlantılı ters kinematik)
+    regions.ts      Anatomik bölgeler (Diz & Kuadriseps, Hamstring, Kalça, Baldır, Core, Denge)
+    guided.ts       Sesli rehberli (zamanlayıcılı) egzersiz adım planı ve özet
+    acl/protocol.ts ÖÇB protokolü: fazlar, greft/menisküs kısıtları, haftalık reçete, kilometre taşları
   pose/        Poz kaynakları (PoseSource arayüzü)
     mediapipe.ts          PoseLandmarker yükleme (self-host WASM, paketli lite model, GPU→CPU geri dönüş)
     CameraPoseSource.ts   getUserMedia + detectForVideo döngüsü
@@ -21,8 +25,10 @@ src/
     store.ts        DataStore (KeyValueBackend arayüzü: localStorage / bellek; ileride REST/SQLite)
     transfer.ts     Program bağlantısı (base64url) ve sonuç paketi (JSON) – sunucusuz veri alışverişi
     analytics.ts    Uyum, ROM/ağrı trendleri, CSV
-    demo.ts         Sentetik geçmişle demo hasta
-  platform/    Web API sarmalayıcıları (paylaşım, ses, titreşim, wake lock, SHA-256) → Capacitor eklentileriyle değiştirilebilir
+    aclProgram.ts   Protokolü hastaya uygulama (faz değişiminde yenileme), faz durumu ve hedefler
+    demo.ts         Sentetik geçmişle demo ÖÇB hastası
+  platform/    Web API sarmalayıcıları (paylaşım, titreşim, wake lock, SHA-256) → Capacitor eklentileriyle değiştirilebilir
+    voice.ts        Sesli asistan: TTS kuyruğu/anlatım, Türkçe sesli komut tanıma (kendi sesini yok sayar)
   ui/          React arayüzü (hash router, sayfalar, bileşenler)
 ```
 
@@ -68,3 +74,18 @@ Bir arka uç eklendiğinde yalnızca `DataStore` arayüzünün uzak uygulaması 
 
 Doktor PIN'i cihaz düzeyinde basit bir kilittir (SHA-256 özeti localStorage'da). Gerçek klinik kullanım
 için kimlik doğrulama, şifreli depolama, KVKK uyumlu sunucu ve denetim kaydı gerekir.
+
+## ÖÇB protokolü
+
+`acl/protocol.ts` saf bir modüldür: `programForWeek(info, week)` hafta ve greft/menisküs bilgisine göre
+reçete listesi döndürür; `applyAclProgram` bunu hastanın aktif programına yazar (protokolden gelen
+eski atamaları pasifleştirir, elle eklenenleri korur). Faz geçişleri zamana dayalıdır, ilerleme ise
+ölçülen kriterlerle (`evaluateMilestone`) gösterilir; faz değiştiğinde doktor paneli uyarır ve yeni
+program bir dokunuşla oluşturulur. Şablon klinisyen tarafından düzenlenmelidir.
+
+## Sesli asistan
+
+- Anlatım: egzersiz açıklaması + adımlar sırayla okunur, okunan satır vurgulanır.
+- Takipli egzersiz: tekrar sayısı, set bitişi, son noktada tutma sayımı (`hold_start/tick/done` olayları), form uyarıları.
+- Rehberli egzersiz: `buildGuidedPlan` adımlarını (hazırlan → tut → gevşe → set arası) sesli zamanlayıcı oynatır.
+- Komutlar: `parseCommand` Türkçe ifadeleri komutlara çevirir; asistan konuşurken gelen sonuçlar yok sayılır.

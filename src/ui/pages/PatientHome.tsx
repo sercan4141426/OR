@@ -1,18 +1,53 @@
 import { useState } from 'react';
 import { getExercise } from '../../core/exercises';
+import { ACL_REGIONS, type RegionId } from '../../core/regions';
 import { rememberPatient, store, useStoreData } from '../appStore';
 import { go } from '../router';
 import { deg, fmtDate, fmtDay, pct, qualityBadge, sideLabel } from '../format';
 import { adherence, painTrend, romTrend, sessionsToday } from '../../data/analytics';
+import { aclStatus } from '../../data/aclProgram';
 import { makeResults } from '../../data/transfer';
 import { shareOrDownload } from '../../platform';
+import { COMMAND_HELP, narrate, speak, type VoiceCommand } from '../../platform/voice';
 import { LineChart } from '../components/LineChart';
+import { BodyMap, RegionChips } from '../components/BodyMap';
+import { ExerciseCard } from '../components/ExerciseCard';
+import { AclHeader, Milestones, PhaseGoals, Precautions } from '../components/AclPanels';
+import { useVoiceCommands } from '../components/useVoiceCommands';
 
 export function PatientHome({ patientId }: { patientId: string }) {
   useStoreData();
   const [tab, setTab] = useState<'today' | 'progress' | 'history'>('today');
+  const [region, setRegion] = useState<RegionId | null>(null);
   const [shareMsg, setShareMsg] = useState('');
+  const [mic, setMic] = useState(false);
   const patient = store.getPatient(patientId);
+  const status = patient ? aclStatus(store, patient) : null;
+  const assignments = patient ? store.listAssignments(patientId, true) : [];
+  const sessions = patient ? store.listSessions(patientId) : [];
+  const next = assignments.find((a) => sessionsToday(sessions, a.id) < a.timesPerDay);
+
+  const briefing = (): string[] => {
+    if (!patient) return [];
+    const first = patient.name.split(/[\s(]/)[0];
+    const done = assignments.filter((a) => sessionsToday(sessions, a.id) >= a.timesPerDay).length;
+    const lines = [`Merhaba ${first}.`];
+    if (status) lines.push(`Bugün ameliyat sonrası ${status.day}. gün. ${status.phase.name.replace('·', '')} dönemindesiniz.`);
+    lines.push(`Bugün ${assignments.length} egzersiziniz var, ${done} tanesini tamamladınız.`);
+    const open = status?.milestones.filter((m) => m.met === false) ?? [];
+    if (open.length) lines.push(`Çalıştığınız hedef: ${open[0].label}. Şu anki değeriniz ${open[0].value}.`);
+    if (next) lines.push(`Sıradaki egzersiz: ${getExercise(next.exerciseId).name}. Başlamak için başla deyin ya da karta dokunun.`);
+    else if (assignments.length) lines.push('Bugünkü programınızı tamamladınız, tebrikler!');
+    return lines;
+  };
+  const onCommand = (cmd: VoiceCommand) => {
+    if (cmd === 'start' || cmd === 'next') {
+      if (next) go(`patient/${patientId}/exercise/${next.id}`);
+    } else if (cmd === 'repeat') narrate(briefing());
+    else if (cmd === 'help') speak(COMMAND_HELP, { interrupt: true, dedupeMs: 0 });
+  };
+  const vc = useVoiceCommands(mic, onCommand);
+
   if (!patient) {
     return (
       <div className="card">
@@ -21,11 +56,17 @@ export function PatientHome({ patientId }: { patientId: string }) {
       </div>
     );
   }
-  const assignments = store.listAssignments(patientId, true);
-  const sessions = store.listSessions(patientId);
   const adh = adherence(sessions, assignments);
   const todayDone = assignments.reduce((n, a) => n + Math.min(a.timesPerDay, sessionsToday(sessions, a.id)), 0);
   const todayWant = assignments.reduce((n, a) => n + a.timesPerDay, 0);
+  const lastPain = sessions.find((s) => s.painAfter !== undefined)?.painAfter;
+  const counts: Partial<Record<RegionId, number>> = {};
+  assignments.forEach((a) => {
+    const r = getExercise(a.exerciseId).region;
+    counts[r] = (counts[r] ?? 0) + 1;
+  });
+  const shown = assignments.filter((a) => !region || getExercise(a.exerciseId).region === region);
+  const side = patient.affectedSide === 'left' ? 'left' : 'right';
 
   const sendResults = async () => {
     const pkg = makeResults(patient, sessions);
@@ -37,19 +78,32 @@ export function PatientHome({ patientId }: { patientId: string }) {
   return (
     <div className="stack">
       <div className="card">
-        <div className="row between">
+        <div className="row between" style={{ alignItems: 'flex-start' }}>
           <div>
-            <p className="muted small">Merhaba,</p>
+            <p className="muted small" style={{ margin: 0 }}>Merhaba,</p>
             <h1>{patient.name}</h1>
-            <p className="muted small">{patient.diagnosis}</p>
           </div>
           <button className="ghost" onClick={() => { rememberPatient(null); go(''); }}>Çıkış</button>
         </div>
-        <div className="kpis">
-          <div className="kpi"><div className="v" data-testid="today-progress">{todayDone}/{todayWant}</div><div className="l">Bugünkü seanslar</div></div>
-          <div className="kpi"><div className="v">{pct(adh)}</div><div className="l">7 günlük uyum</div></div>
-          <div className="kpi"><div className="v">{sessions.length}</div><div className="l">Toplam seans</div></div>
+        {status ? <AclHeader patient={patient} status={status} /> : <p className="muted small">{patient.diagnosis}</p>}
+        <div className="assistant" style={{ marginTop: 12 }}>
+          <button className="primary" onClick={() => narrate(briefing())} data-testid="assistant-brief">🔊 Sesli asistan: bugünüm</button>
+          {vc.supported && (
+            <button className={`mic ${mic ? 'on' : ''}`} onClick={() => setMic(!mic)}>{mic ? '🎙️ Dinliyor' : '🎙️ Sesli komut'}</button>
+          )}
         </div>
+        {mic && <p className="small muted" style={{ marginTop: 6 }}>“Başla” deyin: sıradaki egzersiz açılır. {COMMAND_HELP}</p>}
+      </div>
+
+      {lastPain !== undefined && lastPain >= 6 && (
+        <div className="notice warn" role="alert">Son kaydedilen ağrınız {lastPain}/10. Ağrınız yüksekse egzersize ara verin ve doktorunuza haber verin.</div>
+      )}
+      {status?.programOutdated && <div className="notice">Yeni bir faza geçtiniz ({status.phase.name}). Doktorunuz programınızı güncelleyip size yeni bağlantı gönderecek.</div>}
+
+      <div className="kpis">
+        <div className="kpi"><div className="v" data-testid="today-progress">{todayDone}/{todayWant}</div><div className="l">Bugünkü seanslar</div></div>
+        <div className="kpi"><div className="v">{pct(adh)}</div><div className="l">7 günlük uyum</div></div>
+        <div className="kpi"><div className="v">{sessions.length}</div><div className="l">Toplam seans</div></div>
       </div>
 
       <div className="tabs" role="tablist">
@@ -61,25 +115,35 @@ export function PatientHome({ patientId }: { patientId: string }) {
       {tab === 'today' && (
         <>
           {assignments.length === 0 && <div className="card"><p className="muted">Henüz size atanmış egzersiz yok. Doktorunuzdan program bağlantısı isteyin.</p></div>}
-          {assignments.map((a) => {
+          {assignments.length > 0 && (
+            <div className="card">
+              <h2>Bölgelere göre egzersizlerim</h2>
+              <BodyMap selected={region} onSelect={setRegion} counts={counts} side={side} />
+              <RegionChips regions={ACL_REGIONS} selected={region} onSelect={setRegion} counts={counts} />
+            </div>
+          )}
+          {shown.map((a) => {
             const def = getExercise(a.exerciseId);
             const done = sessionsToday(sessions, a.id);
             const complete = done >= a.timesPerDay;
             return (
-              <div className="card" key={a.id} data-testid="assignment-card">
-                <div className="row between">
-                  <h3>{def.name}</h3>
-                  <span className={`badge ${complete ? 'good' : ''}`}>{done}/{a.timesPerDay} bugün</span>
+              <ExerciseCard key={a.id} def={def} side={side} target={def.mode === 'guided' ? undefined : a.targetAngle} onOpen={() => go(`patient/${patientId}/exercise/${a.id}`)} testId="assignment-card">
+                <p className="muted small" style={{ margin: '4px 0' }}>
+                  {sideLabel(a.side)} · {a.sets} set × {a.targetReps}{def.mode === 'guided' ? ` (${def.guided!.holdSec} sn)` : ` · hedef ${a.targetAngle}°`}
+                </p>
+                {a.notes && <p className="small" style={{ margin: '0 0 4px' }}>📝 {a.notes}</p>}
+                <div className="row">
+                  <div className="progress" style={{ flex: 1 }}><div style={{ width: `${Math.min(1, done / a.timesPerDay) * 100}%` }} /></div>
+                  <span className={`badge ${complete ? 'good' : ''}`}>{done}/{a.timesPerDay}</span>
                 </div>
-                <p className="muted small">{sideLabel(a.side)} · {a.sets} set × {a.targetReps} tekrar · hedef {a.targetAngle}°</p>
-                {a.notes && <p className="small">📝 {a.notes}</p>}
-                <div className="progress" style={{ margin: '8px 0 12px' }}><div style={{ width: `${Math.min(1, done / a.timesPerDay) * 100}%` }} /></div>
-                <button className={complete ? '' : 'primary'} style={{ width: '100%' }} onClick={() => go(`patient/${patientId}/exercise/${a.id}`)} data-testid="start-assignment">
+                <button className={complete ? '' : 'primary'} style={{ width: '100%', marginTop: 8 }} onClick={() => go(`patient/${patientId}/exercise/${a.id}`)} data-testid="start-assignment">
                   {complete ? 'Tekrar yap' : 'Başla'}
                 </button>
-              </div>
+              </ExerciseCard>
             );
           })}
+          {status && <div className="card"><Milestones status={status} /></div>}
+          {status && <Precautions patient={patient} status={status} />}
           <div className="card">
             <h3>Doktoruma gönder</h3>
             <p className="muted small">Seans sonuçlarınızı dosya olarak paylaşın (WhatsApp, e-posta vb.).</p>
@@ -91,26 +155,30 @@ export function PatientHome({ patientId }: { patientId: string }) {
 
       {tab === 'progress' && (
         <>
-          {assignments.map((a) => {
-            const def = getExercise(a.exerciseId);
-            const trend = romTrend(sessions, a.exerciseId);
+          {status && (
+            <div className="card">
+              <Milestones status={status} />
+              <h3 style={{ marginTop: 12 }}>Faz hedefleri</h3>
+              <PhaseGoals status={status} />
+            </div>
+          )}
+          {[...new Set(sessions.filter((s) => s.summary.mode !== 'guided').map((s) => s.exerciseId))].map((id) => {
+            const def = getExercise(id);
+            const a = assignments.find((x) => x.exerciseId === id);
+            const trend = romTrend(sessions, id);
             return (
-              <div className="card" key={a.id}>
+              <div className="card" key={id}>
                 <LineChart
                   title={`${def.shortName} – en iyi açı`}
                   unit="°"
                   points={trend.map((t, i) => ({ x: i, y: t.value, label: fmtDay(t.date) }))}
-                  reference={{ value: a.targetAngle, label: `Hedef ${a.targetAngle}°` }}
+                  reference={a ? { value: a.targetAngle, label: `Hedef ${a.targetAngle}°` } : undefined}
                 />
               </div>
             );
           })}
           <div className="card">
-            <LineChart
-              title="Ağrı düzeyi (0-10)"
-              points={painTrend(sessions).map((t, i) => ({ x: i, y: t.value, label: fmtDay(t.date) }))}
-              yDomain={[0, 10]}
-            />
+            <LineChart title="Ağrı düzeyi (0-10)" points={painTrend(sessions).map((t, i) => ({ x: i, y: t.value, label: fmtDay(t.date) }))} yDomain={[0, 10]} />
           </div>
         </>
       )}
@@ -119,14 +187,14 @@ export function PatientHome({ patientId }: { patientId: string }) {
         <div className="card">
           <ul className="list">
             {sessions.length === 0 && <li className="muted">Henüz seans yok.</li>}
-            {sessions.slice(0, 50).map((s) => (
+            {sessions.slice(0, 60).map((s) => (
               <li key={s.id}>
                 <div className="row between">
                   <strong>{getExercise(s.exerciseId).shortName}</strong>
-                  <span className={`badge ${qualityBadge(s.summary.qualityScore)}`}>Kalite {s.summary.qualityScore}</span>
+                  <span className={`badge ${qualityBadge(s.summary.qualityScore)}`}>{s.summary.mode === 'guided' ? 'Tamamlama' : 'Kalite'} {s.summary.qualityScore}</span>
                 </div>
                 <div className="muted small">
-                  {fmtDate(s.startedAt)} · {s.summary.repCount} tekrar · en iyi {deg(s.summary.bestAngle)}
+                  {fmtDate(s.startedAt)} · {s.summary.repCount} tekrar{s.summary.bestAngle !== null ? ` · en iyi ${deg(s.summary.bestAngle)}` : ''}
                   {s.painAfter !== undefined ? ` · ağrı ${s.painAfter}/10` : ''}
                 </div>
               </li>

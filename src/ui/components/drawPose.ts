@@ -92,3 +92,106 @@ export function drawPose(ctx: CanvasRenderingContext2D, frame: PoseFrame | null,
     }
   }
 }
+
+export interface MannequinOptions {
+  aspect: number;
+  /** Landmarks of the highlighted (operated / working) limb chain. */
+  highlight?: number[];
+  color?: string;
+  background?: string;
+}
+
+/** Friendly "mannequin" rendering of a pose used for exercise demonstrations. */
+export function drawMannequin(ctx: CanvasRenderingContext2D, frame: PoseFrame, o: MannequinOptions) {
+  const { width: W, height: H } = ctx.canvas;
+  ctx.clearRect(0, 0, W, H);
+  if (o.background) {
+    ctx.fillStyle = o.background;
+    ctx.fillRect(0, 0, W, H);
+  }
+  const scale = Math.min(W / o.aspect, H);
+  const iw = o.aspect * scale;
+  const ox = (W - iw) / 2;
+  const oy = (H - scale) / 2;
+  const P = (i: number) => {
+    const p = frame.landmarks[i];
+    return [ox + p.x * iw, oy + p.y * scale] as const;
+  };
+  const u = scale / 100;
+  const hl = new Set(o.highlight ?? []);
+  const color = o.color ?? '#1f6fd1';
+  // floor line
+  const feet = [27, 28, 29, 30, 31, 32].map((i) => P(i)[1]);
+  const floorY = Math.max(...feet, P(11)[1], P(12)[1]) + u * 0.8;
+  ctx.strokeStyle = 'rgba(120,130,140,0.35)';
+  ctx.lineWidth = u * 0.6;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.05, floorY);
+  ctx.lineTo(W * 0.95, floorY);
+  ctx.stroke();
+
+  // far side first (z larger = farther from the camera), near side last
+  const depth = (i: number) => frame.landmarks[i].z;
+  const limbs: [number, number][] = [
+    [11, 13], [13, 15], [12, 14], [14, 16],
+    [23, 25], [25, 27], [27, 31], [24, 26], [26, 28], [28, 32],
+  ];
+  const torso = () => {
+    ctx.fillStyle = '#c9d6e6';
+    ctx.strokeStyle = '#8aa1bd';
+    ctx.lineWidth = u * 0.5;
+    ctx.beginPath();
+    [11, 12, 24, 23].forEach((i, k) => {
+      const [x, y] = P(i);
+      if (k === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    ctx.fill();
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = u * 6;
+    ctx.strokeStyle = '#c9d6e6';
+    ctx.stroke();
+  };
+  const limb = ([a, b]: [number, number]) => {
+    const [x1, y1] = P(a);
+    const [x2, y2] = P(b);
+    const on = hl.has(a) && hl.has(b);
+    ctx.strokeStyle = on ? color : '#9fb1c7';
+    ctx.lineWidth = u * (b >= 27 ? 3.2 : 4.4);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  };
+  const sorted = [...limbs].sort((p, q) => depth(q[0]) - depth(p[0]));
+  const half = Math.ceil(sorted.length / 2);
+  sorted.slice(0, half).forEach(limb);
+  torso();
+  sorted.slice(half).forEach(limb);
+  // head
+  const [hx, hy] = P(0);
+  const [ex, ey] = P(7);
+  const [fx, fy] = P(8);
+  const cx = (hx + ex + fx) / 3;
+  const cy = (hy + ey + fy) / 3;
+  ctx.fillStyle = '#c9d6e6';
+  ctx.strokeStyle = '#8aa1bd';
+  ctx.lineWidth = u * 0.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, u * 4.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // highlighted joints
+  for (const i of hl) {
+    const [x, y] = P(i);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = u * 0.9;
+    ctx.beginPath();
+    ctx.arc(x, y, u * 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+}

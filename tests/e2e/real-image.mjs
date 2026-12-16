@@ -70,9 +70,9 @@ try {
 for (const side of ['left', 'right']) {
   const ctx = await browser.newContext({ viewport: { width: 900, height: 700 }, permissions: ['camera'], deviceScaleFactor: 1 });
   const page = await ctx.newPage();
-  await page.goto(`http://localhost:${PORT}/#/lab`);
-  await page.selectOption('select', side);
-  await page.getByTestId('lab-shoulder_abduction').click();
+  await page.goto(`http://localhost:${PORT}/#/library`);
+  await page.selectOption('#lab-side', side);
+  await page.evaluate(() => (location.hash = '#/library/shoulder_abduction'));
   await page.getByTestId('start-session').click();
   await page.waitForFunction(() => /\d+°/.test(document.querySelector('[data-testid=angle]')?.textContent ?? ''), null, { timeout: 60000 });
   await page.waitForTimeout(2500);

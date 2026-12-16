@@ -1,18 +1,20 @@
 # OrthoRehab AI – Test Raporu
 
-Oluşturulma: 2026-12-15 22:38 UTC  
+Oluşturulma: 2026-12-16 19:23 UTC  
 Oluşturan: `npm run report` (birim testleri + sentetik doğruluk ölçümü) ve `npm run e2e`, `npm run e2e:real`.
 
 ## 1. Birim testleri (Vitest)
 
-**64/64 test geçti**, 4 dosya.
+**102/102 test geçti**, 6 dosya.
 
 | Dosya | Geçen | Toplam |
 |---|---|---|
-| unit/analyzer.test.ts | 46 | 46 |
+| unit/acl.test.ts | 11 | 11 |
+| unit/analyzer.test.ts | 67 | 67 |
 | unit/data.test.ts | 5 | 5 |
 | unit/geometry.test.ts | 4 | 4 |
-| unit/synthetic.test.ts | 9 | 9 |
+| unit/synthetic.test.ts | 13 | 13 |
+| unit/voice.test.ts | 2 | 2 |
 
 ## 2. Sentetik anatomik noktalarla doğruluk
 
@@ -54,6 +56,22 @@ Her yapılandırma için 5 farklı tohumla (sol/sağ taraf dönüşümlü) 8'er 
 | hip_abduction_standing | 0.002 | %100 | 0.6° | 1.0° |
 | hip_abduction_standing | 0.004 | %100 | 1.5° | 1.6° |
 | hip_abduction_standing | 0.008 | %100 | 3.3° | 3.4° |
+| heel_slide | 0 | %100 | 0.0° | 1.3° |
+| heel_slide | 0.002 | %100 | 0.4° | 1.5° |
+| heel_slide | 0.004 | %100 | 0.9° | 1.8° |
+| heel_slide | 0.008 | %100 | 2.0° | 2.8° |
+| straight_leg_raise | 0 | %100 | 0.4° | 2.4° |
+| straight_leg_raise | 0.002 | %100 | 0.3° | 2.5° |
+| straight_leg_raise | 0.004 | %100 | 0.7° | 2.6° |
+| straight_leg_raise | 0.008 | %100 | 1.7° | 2.6° |
+| glute_bridge | 0 | %100 | 2.2° | 1.4° |
+| glute_bridge | 0.002 | %100 | 2.6° | 1.5° |
+| glute_bridge | 0.004 | %100 | 3.1° | 1.8° |
+| glute_bridge | 0.008 | %100 | 3.5° | 2.7° |
+| heel_raise | 0 | %100 | 0.0° | 0.7° |
+| heel_raise | 0.002 | %100 | 0.9° | 1.3° |
+| heel_raise | 0.004 | %100 | 2.4° | 2.6° |
+| heel_raise | 0.008 | %20 | 5.7° | 6.0° |
 
 ### Açı kaynağı: `world3d`
 
@@ -87,8 +105,24 @@ Her yapılandırma için 5 farklı tohumla (sol/sağ taraf dönüşümlü) 8'er 
 | hip_abduction_standing | 0.002 | %100 | 0.5° | 1.0° |
 | hip_abduction_standing | 0.004 | %100 | 1.0° | 1.7° |
 | hip_abduction_standing | 0.008 | %80 | 2.8° | 3.9° |
+| heel_slide | 0 | %100 | 0.0° | 1.3° |
+| heel_slide | 0.002 | %100 | 0.9° | 1.5° |
+| heel_slide | 0.004 | %100 | 2.4° | 2.1° |
+| heel_slide | 0.008 | %100 | 6.5° | 4.5° |
+| straight_leg_raise | 0 | %100 | 0.0° | 0.8° |
+| straight_leg_raise | 0.002 | %100 | 0.8° | 1.1° |
+| straight_leg_raise | 0.004 | %100 | 1.9° | 1.7° |
+| straight_leg_raise | 0.008 | %100 | 5.0° | 3.5° |
+| glute_bridge | 0 | %100 | 0.0° | 0.9° |
+| glute_bridge | 0.002 | %100 | 0.5° | 1.3° |
+| glute_bridge | 0.004 | %100 | 0.9° | 2.1° |
+| glute_bridge | 0.008 | %100 | 1.5° | 4.4° |
+| heel_raise | 0 | %100 | 0.0° | 0.7° |
+| heel_raise | 0.002 | %100 | 2.8° | 2.4° |
+| heel_raise | 0.004 | %40 | 6.8° | 5.5° |
+| heel_raise | 0.008 | %0 | 6.8° | 11.1° |
 
-**Özet (gürültü 0.004):** image2d → tekrar doğruluğu %100, tepe MAE 1.3°; world3d → %100, 2.0°. Bu nedenle uygulama varsayılan olarak 2B görüntü noktalarını (en-boy oranı düzeltmeli) ve egzersize özel kamera açısını kullanır.
+**Özet (gürültü 0.004):** image2d → tekrar doğruluğu %100, tepe MAE 1.5°; world3d → %95, 2.3°. Bu nedenle uygulama varsayılan olarak 2B görüntü noktalarını (en-boy oranı düzeltmeli) ve egzersize özel kamera açısını kullanır.
 
 ### Kompansasyon (hatalı form) tespiti – gürültü 0.004
 
@@ -101,18 +135,21 @@ Her yapılandırma için 5 farklı tohumla (sol/sağ taraf dönüşümlü) 8'er 
 | mini_squat | asymmetry | %100 | %100 |
 | hip_abduction_standing | trunk_lean | %100 | %100 |
 | knee_flexion_standing | trunk_forward_lean | %100 | %100 |
+| straight_leg_raise | knee_lag | %100 | %100 |
+| heel_raise | knee_lag | %100 | %100 |
 
 ## 3. Uçtan uca testler (Playwright, başsız Chromium, Pixel 7 emülasyonu)
 
 | Senaryo | Sonuç | Süre |
 |---|---|---|
-| home page renders, manifest and service worker are served | ✅ | 1.1 sn |
-| lab: synthetic shoulder abduction counts reps live | ✅ | 8.7 sn |
-| doctor: PIN, new patient, prescribe exercise, program link | ✅ | 0.5 sn |
-| patient phone: open program link, do exercise (synthetic), save, export results | ✅ | 14.0 sn |
+| home page renders, manifest and service worker are served | ✅ | 1.0 sn |
+| library: anatomical regions filter and synthetic heel slide counts reps live | ✅ | 15.2 sn |
+| library: voice-guided quad set runs a timer plan and summarises | ✅ | 5.4 sn |
+| doctor: PIN, new ACL patient, automatic phase programme, program link | ✅ | 0.9 sn |
+| patient phone: open program link, do exercise (synthetic), save, export results | ✅ | 23.0 sn |
 | doctor: import patient results and review session | ✅ | 0.5 sn |
-| doctor: demo data progress charts | ✅ | 1.5 sn |
-| camera mode: real MediaPipe PoseLandmarker loads and runs on the (fake) camera stream | ✅ | 8.5 sn |
+| doctor: demo data progress charts | ✅ | 1.3 sn |
+| camera mode: real MediaPipe PoseLandmarker loads and runs on the (fake) camera stream | ✅ | 7.6 sn |
 
 ## 4. Gerçek MediaPipe çıkarımı – gerçek insan fotoğrafı
 

@@ -17,6 +17,7 @@ function Page({ parts }: { parts: string[] }) {
     case undefined:
       return <Home />;
     case 'lab':
+    case 'library':
       return <Lab exerciseId={b} />;
     case 'import':
       return <ImportProgram code={b ?? ''} />;

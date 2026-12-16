@@ -11,6 +11,9 @@ import { drawPose } from '../components/drawPose';
 import { PainScale } from '../components/PainScale';
 import { LineChart } from '../components/LineChart';
 import { keepAwake, setVoiceEnabled, speak, vibrate } from '../../platform';
+import { COMMAND_HELP, narrate, type VoiceCommand } from '../../platform/voice';
+import { ExerciseIntro, narrationFor } from '../components/ExerciseIntro';
+import { useVoiceCommands } from '../components/useVoiceCommands';
 import { store } from '../appStore';
 import { deg, pct, sideLabel } from '../format';
 
@@ -50,6 +53,9 @@ export function ExerciseSession(p: SessionProps) {
   const [sourceKind, setSourceKind] = useState<SourceKind>(import.meta.env.MODE === 'artifact' ? 'synthetic' : 'camera');
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
   const [voice, setVoice] = useState(true);
+  const [mic, setMic] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
   const [simulateFaults, setSimulateFaults] = useState(false);
   const [painBefore, setPainBefore] = useState<number>();
   const [painAfter, setPainAfter] = useState<number>();
@@ -105,6 +111,15 @@ export function ExerciseSession(p: SessionProps) {
           case 'target_reached':
             vibrate([30, 40, 30]);
             break;
+          case 'hold_start':
+            speak(`Tutun, ${e.holdSec} saniye`, { interrupt: true, dedupeMs: 0 });
+            break;
+          case 'hold_tick':
+            speak(String(e.second), { interrupt: true, dedupeMs: 0 });
+            break;
+          case 'hold_done':
+            speak('Yavaşça bırakın', { interrupt: true, dedupeMs: 0 });
+            break;
           case 'visibility_lost':
             pushMsg('Vücudunuz kamerada tam görünmüyor', 'warn');
             break;
@@ -154,10 +169,11 @@ export function ExerciseSession(p: SessionProps) {
             peak: def.direction === 'increase' ? p.targetAngle + 3 : p.targetAngle - 3,
             peakJitter: 8,
             noise: 0.003,
-            repSec: 3.2,
+            repSec: 3.2 + (def.holdSec ?? 0),
+            holdSec: def.holdSec ?? 0.5,
             compensation: comp,
             // match the screen orientation so the synthetic subject fills the view
-            ...(window.innerHeight > window.innerWidth ? { aspect: 3 / 4, pxPerMeter: 0.32 } : { aspect: 4 / 3, pxPerMeter: 0.42 }),
+            ...(window.innerHeight > window.innerWidth ? { aspect: 3 / 4, pxPerMeter: def.posture === 'supine' ? 0.4 : 0.32 } : { aspect: 4 / 3, pxPerMeter: 0.42 }),
           });
     sourceRef.current = source;
     setStage('running');
@@ -166,7 +182,7 @@ export function ExerciseSession(p: SessionProps) {
     startedAt.current = new Date().toISOString();
     let lastHud = 0;
     const onFrame = (frame: PoseFrame | null) => {
-      const res = frame ? analyzer.process(frame) : null;
+      const res = frame && !pausedRef.current ? analyzer.process(frame) : null;
       lastFrame.current = { frame, res };
       if (res) handleEvents(res.events, analyzer);
       const ctx = canvasRef.current?.getContext('2d');
@@ -221,7 +237,38 @@ export function ExerciseSession(p: SessionProps) {
     return () => window.removeEventListener('resize', resizeCanvas);
   }, [stage, resizeCanvas]);
 
+  const setPause = (v: boolean) => {
+    pausedRef.current = v;
+    setPaused(v);
+  };
+
+  const onCommand = (cmd: VoiceCommand) => {
+    if (stage === 'setup') {
+      if (cmd === 'start') void start();
+      if (cmd === 'repeat') narrate(narrationFor(def, p.targetAngle));
+      if (cmd === 'help') speak(COMMAND_HELP, { interrupt: true, dedupeMs: 0 });
+      return;
+    }
+    if (stage !== 'running') return;
+    if (cmd === 'pause') {
+      setPause(true);
+      speak('Duraklatıldı. Devam demeniz yeterli.', { interrupt: true, dedupeMs: 0 });
+    } else if (cmd === 'resume' || cmd === 'start') {
+      setPause(false);
+      speak('Devam ediyoruz.', { interrupt: true, dedupeMs: 0 });
+    } else if (cmd === 'finish') finish();
+    else if (cmd === 'repeat') speak(def.instructions.slice(1).join(' '), { interrupt: true, dedupeMs: 0 });
+    else if (cmd === 'help') speak(COMMAND_HELP, { interrupt: true, dedupeMs: 0 });
+  };
+  const vc = useVoiceCommands(mic, onCommand);
+  const micButton = vc.supported && (
+    <button className={`mic ${mic ? 'on' : ''}`} onClick={() => setMic(!mic)} data-testid="mic">
+      {mic ? '🎙️ Dinliyor' : '🎙️ Sesli komut'}
+    </button>
+  );
+
   const finish = () => {
+    setPause(false);
     stopSource();
     window.speechSynthesis?.cancel();
     const s = analyzerRef.current?.summary() ?? null;
@@ -249,21 +296,14 @@ export function ExerciseSession(p: SessionProps) {
   if (stage === 'setup') {
     return (
       <div className="stack">
+        <ExerciseIntro def={def} side={side} targetAngle={p.targetAngle} />
         <div className="card">
-          <div className="row between">
-            <h1>{def.name}</h1>
-            <span className="badge">{def.region} · {sideLabel(p.side)}</span>
-          </div>
-          <p className="muted">{def.description}</p>
           <div className="kpis">
-            <div className="kpi"><div className="v">{p.targetReps}{p.sets && p.sets > 1 ? ` × ${p.sets}` : ''}</div><div className="l">Hedef tekrar</div></div>
+            <div className="kpi"><div className="v">{p.targetReps}{p.sets && p.sets > 1 ? ` × ${p.sets}` : ''}</div><div className="l">Tekrar × set</div></div>
             <div className="kpi"><div className="v">{p.targetAngle}°</div><div className="l">Hedef açı</div></div>
-            <div className="kpi"><div className="v">{def.view === 'front' ? 'Önden' : 'Yandan'}</div><div className="l">Kamera açısı</div></div>
+            <div className="kpi"><div className="v">{def.view === 'front' ? 'Önden' : 'Yandan'}</div><div className="l">Kamera açısı{def.posture === 'supine' ? ' (yer hizası)' : ''}</div></div>
+            {def.holdSec ? <div className="kpi"><div className="v">{def.holdSec} sn</div><div className="l">Son noktada tutma</div></div> : null}
           </div>
-        </div>
-        <div className="card">
-          <h2>Nasıl yapılır?</h2>
-          <ol>{def.instructions.map((s) => <li key={s} style={{ marginBottom: 6 }}>{s}</li>)}</ol>
         </div>
         <div className="card">
           {p.patientId && <PainScale label="Egzersiz öncesi ağrınız (0-10)" value={painBefore} onChange={setPainBefore} />}
@@ -287,11 +327,13 @@ export function ExerciseSession(p: SessionProps) {
           </div>
           <label className="row" style={{ color: 'var(--text)' }}>
             <input type="checkbox" style={{ width: 22, minHeight: 22 }} checked={voice} onChange={(e) => setVoice(e.target.checked)} />
-            Sesli yönlendirme
+            Sesli asistan
           </label>
+          {mic && <p className="small muted">{COMMAND_HELP}{vc.lastHeard ? ` · Duyulan: “${vc.lastHeard}”` : ''}{vc.state === 'denied' ? ' · Mikrofon izni verilmedi.' : ''}</p>}
           {error && <p className="error" role="alert">{error}</p>}
           <div className="row" style={{ marginTop: 12 }}>
             <button className="ghost" onClick={p.onExit}>Geri</button>
+            {micButton}
             <button className="primary big" style={{ flex: 1, width: 'auto' }} disabled={loading} onClick={start} data-testid="start-session">
               {loading ? 'Yükleniyor…' : 'Egzersize başla'}
             </button>
@@ -322,6 +364,7 @@ export function ExerciseSession(p: SessionProps) {
               <div className="lbl">Hedef {p.targetAngle}°{sourceKind === 'camera' ? ` · ${hud.fps} fps${activeDelegate ? ' ' + activeDelegate : ''}` : ' · sentetik'}</div>
             </div>
           </div>
+          {paused && <div className="hud-top" style={{ justifyContent: 'center', top: '40%' }}><div className="hud-box" style={{ fontSize: '1.2rem' }}>⏸ Duraklatıldı – “devam” deyin</div></div>}
           <div className="feedback" aria-live="polite">
             {hud.status && <div className="msg warn">{hud.status}</div>}
             {!hud.status && !hud.visible && <div className="msg warn">Gerekli eklemler görünmüyor – tüm vücudunuz kadrajda olsun</div>}
@@ -334,6 +377,8 @@ export function ExerciseSession(p: SessionProps) {
         </div>
         <div className="controls">
           <button onClick={() => setVoice(!voice)}>{voice ? '🔊 Ses' : '🔇 Sessiz'}</button>
+          <button onClick={() => setPause(!paused)}>{paused ? '▶' : '⏸'}</button>
+          {vc.supported && <button className={mic ? 'mic on' : ''} onClick={() => setMic(!mic)}>🎙️</button>}
           <button className="primary" onClick={finish} data-testid="finish-session">Bitir</button>
         </div>
       </div>

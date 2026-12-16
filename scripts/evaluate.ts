@@ -45,6 +45,8 @@ const COMP: { exercise: ExerciseId; issue: FormIssueId; comp: Compensation }[] =
   { exercise: 'mini_squat', issue: 'asymmetry', comp: { asymmetry: 25 } },
   { exercise: 'hip_abduction_standing', issue: 'trunk_lean', comp: { trunkLateral: 22 } },
   { exercise: 'knee_flexion_standing', issue: 'trunk_forward_lean', comp: { trunkForward: 60 } },
+  { exercise: 'straight_leg_raise', issue: 'knee_lag', comp: { kneeLag: 25 } },
+  { exercise: 'heel_raise', issue: 'knee_lag', comp: { kneeLag: 40 } },
 ];
 const compRows = COMP.map(({ exercise, issue, comp }) => {
   let tp = 0, fn = 0, fp = 0, tn = 0;

@@ -1,9 +1,13 @@
-# OrthoRehab AI
+# OrthoRehab AI – ÖÇB Rehabilitasyonu
 
-Telefon tarayıcısından açılan, kamera destekli, mobil uyumlu bir **ortopedik rehabilitasyon PWA'sı**.
-Hasta, doktorunun yazdığı egzersizleri telefon kamerası karşısında yapar; **MediaPipe Pose** ile eklem
-açıları canlı ölçülür, tekrarlar sayılır, hatalı form (kompansasyon) sesli olarak uyarılır. Doktor
-panelinde hasta, program, seans geçmişi, eklem hareket açıklığı (ROM) ve ağrı grafikleri yönetilir.
+**Ön çapraz bağ (ÖÇB) rekonstrüksiyonu sonrası** hastalar için telefon tarayıcısından açılan, kamera
+destekli, Türkçe **sesli asistanlı** bir rehabilitasyon PWA'sı. Hasta, ameliyat sonrası haftasına göre
+hazırlanan egzersizleri yapar; **MediaPipe Pose** ile diz/kalça/ayak bileği açıları canlı ölçülür,
+tekrarlar sayılır, son noktada "tutun… 3, 2, 1" sayımı yapılır, hatalı form sesli uyarılır. Egzersizler
+**anatomik bölgelere** göre (Diz & Kuadriseps, Hamstring & Arka Uyluk, Kalça & Gluteal, Ayak Bileği &
+Baldır, Core & Karın, Denge & Propriosepsiyon) ve dokunulabilir ön/arka vücut haritasıyla gösterilir.
+
+Canlı: https://sercan4141426.github.io/OR/
 
 > ⚠️ Prototip – tıbbi cihaz değildir. Ölçümler bilgilendirme amaçlıdır.
 
@@ -30,11 +34,26 @@ panelinde hasta, program, seans geçmişi, eklem hareket açıklığı (ROM) ve 
 - Günlük en iyi açı (ROM) ve ağrı trend grafikleri, uyum oranı, seans tablosu ve tekrar ayrıntıları
 - CSV dışa aktarma, tam veri yedeği
 
-**Egzersizler:** ayakta diz fleksiyonu, oturarak diz ekstansiyonu, mini squat, omuz abdüksiyonu,
-omuz fleksiyonu, dirsek fleksiyonu, ayakta kalça abdüksiyonu.
+**ÖÇB protokolü (5 faz):** Erken koruma (0–2. hafta) → Kontrollü yükleme (2–6) → Kuvvetlendirme
+(6–12) → İleri kuvvet ve koşuya hazırlık (12–24) → Spora dönüş (24+). Program ameliyat tarihinden
+otomatik oluşturulur; **greft tipi** (hamstring/BTB/kuadriseps/allogreft) ve **menisküs onarımı**
+kısıtları uygulanır (ör. hamstring greftte erken hamstring egzersizi yok, menisküs onarımında 6. haftaya
+kadar fleksiyon ≤ 90°, açık zincir ekstansiyon 12. haftaya kadar 90°→45°). Faz hedefleri (tam
+ekstansiyon, 90/120/130° fleksiyon, düz bacak kaldırmada ekstansiyon kaybı yok, ağrı, uyum) seans
+ölçümlerinden otomatik değerlendirilir.
 
-**Form kontrolleri:** gövde yana/öne eğilmesi, omuz kaldırma (shrug), dirsek bükülmesi, üst kol
-salınımı, bacaklar arası asimetri, aşırı hızlı tekrar.
+**Egzersizler (15):**
+- Kamera ile açı ölçümü: topuk kaydırma, düz bacak kaldırma, köprü, topuk yükseltme, oturarak diz
+  ekstansiyonu, ayakta diz fleksiyonu, mini squat, ayakta kalça abdüksiyonu
+- Sesli zamanlayıcı: ayak bileği pompası, kuadriseps kasılması, topuk altı destekle ekstansiyon, karın
+  kası aktivasyonu, tek ayak denge, duvarda oturma, basamak çıkma
+
+**Sesli asistan:** egzersiz anlatımı (satır satır vurgulanır), "bugünüm" günlük özeti, tekrar ve set
+sayımı, tutma sayımı, form uyarıları, sesli zamanlayıcı ve **sesli komutlar** ("başla, dur, devam,
+bitir, tekrar anlat, sonraki" – Web Speech API destekleyen tarayıcılarda, ör. Android Chrome).
+
+**Form kontrolleri:** düz bacak kaldırmada/topuk yükseltmede diz bükülmesi, gövde öne/yana eğilmesi,
+bacaklar arası asimetri, aşırı hızlı tekrar (+ genel kütüphanede omuz/dirsek kontrolleri).
 
 ## Hızlı başlangıç
 

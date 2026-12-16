@@ -56,9 +56,30 @@ export class DataStore {
     }
   }
 
+  private batching = 0;
+  private dirty = false;
+
   private commit(): void {
+    if (this.batching) {
+      this.dirty = true;
+      return;
+    }
     this.backend.setItem(this.key, JSON.stringify(this.data));
     this.listeners.forEach((l) => l());
+  }
+
+  /** Runs several changes with a single write / notification. */
+  batch<T>(fn: () => T): T {
+    this.batching++;
+    try {
+      return fn();
+    } finally {
+      this.batching--;
+      if (!this.batching && this.dirty) {
+        this.dirty = false;
+        this.commit();
+      }
+    }
   }
 
   subscribe(l: Listener): () => void {

@@ -43,29 +43,7 @@ export async function shareLink(url: string, title: string): Promise<'shared' | 
   }
 }
 
-let voiceEnabled = true;
-let lastSpoken = '';
-let lastSpokenAt = 0;
-
-export function setVoiceEnabled(on: boolean) {
-  voiceEnabled = on;
-  if (!on) window.speechSynthesis?.cancel();
-}
-
-export function speak(text: string, opts: { interrupt?: boolean; dedupeMs?: number } = {}) {
-  if (!voiceEnabled || typeof window === 'undefined' || !window.speechSynthesis) return;
-  const now = Date.now();
-  if (text === lastSpoken && now - lastSpokenAt < (opts.dedupeMs ?? 4000)) return;
-  lastSpoken = text;
-  lastSpokenAt = now;
-  if (opts.interrupt) window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'tr-TR';
-  u.rate = 1.05;
-  const tr = window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith('tr'));
-  if (tr) u.voice = tr;
-  window.speechSynthesis.speak(u);
-}
+export { speak, setVoiceEnabled } from './voice';
 
 export function vibrate(ms: number | number[]) {
   navigator.vibrate?.(ms);

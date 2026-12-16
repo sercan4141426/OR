@@ -7,6 +7,10 @@ import { applyAclProgram } from './aclProgram';
 
 /** Seeds a demo ACL-reconstruction patient (3.5 weeks post-op) with synthetic session history. */
 export function seedDemo(store: DataStore, now = new Date()): string {
+  return store.batch(() => seedDemoInner(store, now));
+}
+
+function seedDemoInner(store: DataStore, now: Date): string {
   const surgery = new Date(now.getTime() - 24 * 86400000);
   const p = store.addPatient({
     name: 'Demo Hasta (Ayşe Y.)',
@@ -21,8 +25,8 @@ export function seedDemo(store: DataStore, now = new Date()): string {
 
   // History of the last 3 weeks (before today's programme was generated)
   const tracked = (exerciseId: 'heel_slide' | 'straight_leg_raise', peak: number, target: number, seed: number, rest?: number) => {
-    const seq = generateSequence({ exerciseId, side: 'right', reps: 10, peak, rest, peakJitter: 4, noise: 0.003, seed, repSec: 4 });
-    const an = new ExerciseAnalyzer({ exerciseId, side: 'right', targetAngle: target, targetReps: 10 });
+    const seq = generateSequence({ exerciseId, side: 'right', reps: 6, peak, rest, peakJitter: 4, noise: 0.003, seed, repSec: 4, fps: 15 });
+    const an = new ExerciseAnalyzer({ exerciseId, side: 'right', targetAngle: target, targetReps: 6 });
     seq.frames.forEach((f) => an.process(f));
     return an.summary();
   };
@@ -63,6 +67,45 @@ export function seedDemo(store: DataStore, now = new Date()): string {
   // assignments were created "today": backdate them so the 7-day adherence covers the history
   for (const a of store.listAssignments(p.id, true)) {
     store.updateAssignment(a.id, { createdAt: new Date(now.getTime() - 6 * 86400000).toISOString() });
+  }
+  // the current-phase programme was followed on most of the last 6 days
+  const already = new Set(store.listSessions(p.id).map((s) => `${s.assignmentId}|${s.startedAt.slice(0, 10)}`));
+  const cache = new Map<string, ReturnType<typeof guidedSummary>>();
+  for (let d = 6; d >= 1; d--) {
+    if (d === 3) continue;
+    const day = new Date(now.getTime() - d * 86400000);
+    day.setHours(18, 0, 0, 0);
+    store.listAssignments(p.id, true).forEach((a, i) => {
+      const def = getExercise(a.exerciseId);
+      for (let k = 0; k < a.timesPerDay; k++) {
+        const start = new Date(day.getTime() + (i * 6 + k * 180) * 60000);
+        if (already.has(`${a.id}|${start.toISOString().slice(0, 10)}`) && k === 0) continue;
+        if ((d + i + k) % 7 === 0) continue; // occasional misses
+        let summary;
+        if (def.mode === 'guided') summary = guidedSummary(def, 'right', a.targetReps * a.sets, a.targetReps * a.sets, a.targetReps * a.sets * (def.guided!.holdSec + def.guided!.restSec));
+        else if (cache.has(a.id) && d < 6) summary = cache.get(a.id)!;
+        else {
+          const target = a.targetAngle;
+          const peak = def.direction === 'increase' ? def.restAngle + (target - def.restAngle) * (0.85 + 0.03 * (6 - d)) : target + 4;
+          const seq = generateSequence({ exerciseId: a.exerciseId, side: 'right', reps: Math.min(a.targetReps, 5), fps: 15, peak, peakJitter: 3, noise: 0.003, seed: d * 31 + i * 7 + k, repSec: 3 + (def.holdSec ?? 0), holdSec: def.holdSec ?? 0.5 });
+          const an = new ExerciseAnalyzer({ exerciseId: a.exerciseId, side: 'right', targetAngle: target, targetReps: Math.min(a.targetReps, 5) });
+          seq.frames.forEach((f) => an.process(f));
+          summary = an.summary();
+          cache.set(a.id, summary);
+        }
+        store.addSession({
+          patientId: p.id,
+          assignmentId: a.id,
+          exerciseId: a.exerciseId,
+          startedAt: start.toISOString(),
+          endedAt: new Date(start.getTime() + summary.durationSec * 1000).toISOString(),
+          source: 'synthetic',
+          painBefore: 2,
+          painAfter: 1,
+          summary,
+        });
+      }
+    });
   }
   return p.id;
 }

@@ -64,15 +64,22 @@ await test('home page renders, manifest and service worker are served', async ()
   await ctx.close();
 });
 
-await test('lab: synthetic shoulder abduction counts reps live', async () => {
+await test('library: anatomical regions filter and synthetic heel slide counts reps live', async () => {
   const { ctx, page, errors } = await newPage();
-  await page.goto(BASE + '#/lab');
-  await page.getByTestId('lab-shoulder_abduction').click();
+  await page.goto(BASE + '#/library');
+  await page.getByTestId('chip-hamstring').click();
+  assert.equal(await page.locator('[data-testid^=lab-]').count(), 1);
+  await page.locator('svg [data-region=diz]').first().click();
+  assert.ok((await page.locator('[data-testid^=lab-]').count()) >= 5);
+  await shot(page, '02-library-regions.png');
+  await page.getByTestId('chip-diz').click();
+  await page.getByTestId('lab-heel_slide').getByRole('button', { name: 'Dene' }).click();
   await page.getByRole('button', { name: /Sentetik demo/ }).click();
   await shot(page, '02-lab-setup.png');
+  await page.getByTestId('narrate').waitFor();
   await page.getByTestId('start-session').click();
   await page.getByTestId('session-running').waitFor();
-  await page.waitForFunction(() => Number(document.querySelector('[data-testid=rep-count]')?.firstChild?.textContent) >= 2, null, { timeout: 20000 });
+  await page.waitForFunction(() => Number(document.querySelector('[data-testid=rep-count]')?.firstChild?.textContent) >= 2, null, { timeout: 30000 });
   await shot(page, '03-session-synthetic.png');
   const angle = await page.getByTestId('angle').textContent();
   assert.match(angle, /\d+°|–/);
@@ -88,7 +95,25 @@ await test('lab: synthetic shoulder abduction counts reps live', async () => {
 let programUrl = '';
 let resultsFile = '';
 let doctorState;
-await test('doctor: PIN, new patient, prescribe exercise, program link', async () => {
+await test('library: voice-guided quad set runs a timer plan and summarises', async () => {
+  const { ctx, page, errors } = await newPage();
+  await page.goto(BASE + '#/library/quad_set');
+  await shot(page, '11-guided-setup.png');
+  await page.getByTestId('start-guided').click();
+  await page.getByTestId('guided-running').waitFor();
+  await page.getByText('Hazırlanın').waitFor();
+  await page.getByRole('button', { name: /Atla/ }).click();
+  await page.getByTestId('guided-label').filter({ hasText: 'Sıkın' }).waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-testid=guided-done-reps]')?.textContent?.startsWith('Tamamlanan: 1'), null, { timeout: 15000 });
+  await shot(page, '12-guided-running.png');
+  await page.getByTestId('finish-guided').click();
+  await page.getByTestId('session-summary').waitFor();
+  assert.match(await page.getByTestId('summary-reps').textContent(), /^1\/3/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('doctor: PIN, new ACL patient, automatic phase programme, program link', async () => {
   const { ctx, page, errors } = await newPage({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: shots ? 2 : 1 });
   await page.goto(BASE + '#/doctor');
   await page.fill('#pin', '2468');
@@ -96,17 +121,22 @@ await test('doctor: PIN, new patient, prescribe exercise, program link', async (
   await page.getByTestId('pin-submit').click();
   await page.getByTestId('add-patient').click();
   await page.fill('#np-name', 'Mehmet Kaya');
-  await page.fill('#np-dx', 'Sol ACL rekonstrüksiyonu (6. hafta)');
+  const d = new Date(Date.now() - 20 * 86400000);
+  await page.fill('#np-sd', `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
   await page.selectOption('#np-side', 'left');
+  await page.selectOption('#np-graft', 'patellar');
   await page.getByTestId('save-patient').click();
   await page.getByTestId('access-code').waitFor();
-  await page.getByTestId('add-assignment').click();
-  await page.selectOption('#as-ex', 'knee_flexion_standing');
-  await page.selectOption('#as-side', 'left');
-  await page.fill('#as-angle', '95');
+  assert.match(await page.getByTestId('phase-name').textContent(), /Faz 2/);
+  assert.equal(await page.getByTestId('post-op-day').textContent(), '20. gün');
+  await shot(page, '05a-doctor-protocol.png');
+  await page.getByRole('button', { name: 'Program', exact: true }).click();
+  assert.ok((await page.getByTestId('assignment-row').count()) >= 8);
+  // make the first exercise (heel slide) quick to finish in the test
+  await page.getByTestId('assignment-row').first().getByRole('button', { name: 'Düzenle' }).click();
   await page.fill('#as-reps', '3');
+  await page.fill('#as-sets', '1');
   await page.getByTestId('save-assignment').click();
-  await page.getByTestId('assignment-row').waitFor();
   await page.getByTestId('share-program').click();
   programUrl = await page.getByTestId('program-link').inputValue();
   assert.match(programUrl, /#\/import\//);
@@ -121,10 +151,12 @@ await test('patient phone: open program link, do exercise (synthetic), save, exp
   await page.goto(programUrl);
   await shot(page, '06-patient-import.png');
   await page.getByTestId('accept-program').click();
-  await page.getByTestId('assignment-card').waitFor();
-  assert.equal(await page.getByTestId('today-progress').textContent(), '0/2');
+  await page.getByTestId('assignment-card').first().waitFor();
+  const before = await page.getByTestId('today-progress').textContent();
+  assert.match(before, /^0\//);
+  assert.match(await page.getByTestId('phase-name').textContent(), /Faz 2/);
   await shot(page, '07-patient-home.png');
-  await page.getByTestId('start-assignment').click();
+  await page.getByTestId('start-assignment').first().click();
   await page.locator('.pain-scale button', { hasText: /^3$/ }).first().click();
   await page.getByRole('button', { name: /Sentetik demo/ }).click();
   await page.getByTestId('start-session').click();
@@ -135,7 +167,7 @@ await test('patient phone: open program link, do exercise (synthetic), save, exp
   await page.getByTestId('save-session').click();
   await page.getByTestId('saved-ok').waitFor();
   await page.getByRole('button', { name: /listesine dön/ }).click();
-  assert.equal(await page.getByTestId('today-progress').textContent(), '1/2');
+  assert.match(await page.getByTestId('today-progress').textContent(), /^1\//);
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Sonuçları paylaş/ }).click()]);
   resultsFile = join(root, 'test-results', download.suggestedFilename());
   await download.saveAs(resultsFile);
@@ -172,10 +204,12 @@ await test('doctor: demo data progress charts', async () => {
   await page.getByTestId('pin-submit').click();
   await page.getByTestId('seed-demo').click();
   await page.getByText('Demo Hasta (Ayşe Y.)').click();
+  await page.getByTestId('milestone-flex_120').waitFor();
+  await shot(page, '09a-doctor-acl-protocol.png');
   await page.getByRole('button', { name: 'İlerleme' }).click();
   await page.locator('.chart svg').first().waitFor();
   const n = await page.locator('.chart svg').count();
-  assert.ok(n >= 3, 'charts ' + n);
+  assert.ok(n >= 2, 'charts ' + n);
   await page.locator('.chart svg').first().hover({ position: { x: 300, y: 80 } });
   await page.locator('.chart .tip').first().waitFor();
   await shot(page, '09-doctor-progress.png');
@@ -185,7 +219,8 @@ await test('doctor: demo data progress charts', async () => {
 
 await test('camera mode: real MediaPipe PoseLandmarker loads and runs on the (fake) camera stream', async () => {
   const { ctx, page, errors } = await newPage();
-  await page.goto(BASE + '#/lab/elbow_flexion');
+  await page.goto(BASE + '#/library/heel_slide');
+  await page.getByRole('button', { name: /Kamera/ }).click();
   await page.getByTestId('start-session').click();
   await page.getByTestId('session-running').waitFor();
   // The fake camera shows a test pattern (no person): the pipeline must run and report "no person".

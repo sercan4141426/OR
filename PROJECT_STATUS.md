@@ -1,53 +1,45 @@
-# PROJECT_STATUS – OrthoRehab AI
+# PROJECT_STATUS – OrthoRehab AI (ÖÇB)
 
-Son güncelleme: 2026-12-15 (bulut oturumu)
+Son güncelleme: 2026-12-16
 
-## Durum özeti
+## Durum
 
-Çalışan bir PWA prototipi tamamlandı: hasta uygulaması, doktor paneli, MediaPipe ile canlı kamera
-analizi, sentetik anatomik veriyle test altyapısı, Capacitor ile Android/iOS iskeleti.
+Uygulama yayında: **https://sercan4141426.github.io/OR/** (GitHub Pages, `claude/practical-ritchie-twk2vw`
+dalından otomatik yayın; depo varsayılan dalı bu dal). Kamerasız önizleme Claude artifact olarak da mevcut.
+
+Kapsam: **yalnızca ön çapraz bağ (ÖÇB) rekonstrüksiyonu sonrası hastalar** (kullanıcı isteği, 16.12.2026).
 
 | Alan | Durum |
 |---|---|
-| Analiz motoru (`src/core`) – 7 egzersiz, açı ölçümü, tekrar sayımı, form kontrolleri | ✅ tamam |
-| Sentetik iskelet üreteci (gürültü, kayıp, kompansasyon) | ✅ tamam |
-| MediaPipe PoseLandmarker kamera hattı (self-host WASM + paketli model, GPU→CPU) | ✅ tamam, başsız Chromium'da doğrulandı |
-| Hasta ekranı (giriş, günlük program, seans, ağrı, geçmiş, ilerleme, sonuç paylaşımı) | ✅ tamam |
-| Doktor paneli (PIN, hasta CRUD, program yazma, bağlantı, içe aktarma, grafikler, CSV, yedek) | ✅ tamam |
-| PWA (manifest, ikonlar, service worker, çevrimdışı) | ✅ tamam |
-| Capacitor `android/` ve `ios/` projeleri + kamera izinleri | ✅ iskelet hazır (derleme denenmedi: SDK yok) |
-| CI + GitHub Pages iş akışı | ✅ dosya hazır (`.github/workflows/ci-pages.yml`) |
-| Testler: 64 birim, 7 E2E, 2 gerçek-görüntü MediaPipe | ✅ hepsi geçiyor (bkz. docs/TEST_REPORT.md) |
+| ÖÇB protokolü: 5 faz, greft tipi + menisküs onarımı kısıtları, haftalık otomatik reçete | ✅ |
+| Faz hedefleri (ekstansiyon, 90/120/130° fleksiyon, SLR ekstansiyon kaybı, ağrı, uyum) ölçümlerden | ✅ |
+| 15 ÖÇB egzersizi: 8 kamera ile açı ölçümü, 7 sesli zamanlayıcı | ✅ |
+| Anatomik bölgeler: bölge etiketleri, filtre çipleri, dokunulabilir ön/arka vücut haritası | ✅ |
+| Sesli asistan: anlatım, günlük özet, tekrar/set/tutma sayımı, form uyarıları, sesli komutlar | ✅ |
+| Egzersiz gösterimi: sentetik iskeletle animasyonlu manken önizlemesi | ✅ |
+| Doktor paneli: ÖÇB hasta kaydı, protokol sekmesi, faz değişim uyarısı, program yeniden oluşturma | ✅ |
+| Testler: 102 birim, 8 E2E, 2 gerçek görüntü MediaPipe – hepsi geçiyor | ✅ |
+| Capacitor Android/iOS iskeleti | ✅ (derlenmedi: SDK yok) |
 
-## ⛔ Engeller (kullanıcı müdahalesi gerekiyor)
+## Doğrulanamayanlar / bilinen sınırlamalar
 
-1. **GitHub'a push yapılamadı (HTTP 403).** Claude GitHub uygulamasının `sercan4141426/OR` deposuna
-   erişimi yok. Commit'ler bulut konteynerinde `claude/practical-ritchie-twk2vw` dalında duruyor.
-   Çözüm: https://claude.ai/connect-github adresinden GitHub hesabını bağlayın ve Claude GitHub
-   App'i depoya kurun; ardından bu oturumda “push et” deyin.
-2. **`OrthoRehab_AI` private deposu oluşturulamadı** (oturum token'ının yetkisi yok: 403). Depoyu
-   GitHub'da kendiniz oluşturup Claude App'e erişim verirseniz kod oraya taşınabilir. İş şimdilik
-   oturuma bağlı `OR` deposunda yapıldı.
-3. **Telefonda açma:** Pages için depoda Settings → Pages → Source: *GitHub Actions* seçilmeli.
-   (`OR` deposu public; `OrthoRehab_AI` private olursa ücretsiz planda Pages çalışmaz → Netlify/Cloudflare Pages.)
+- Gerçek telefon kamerasıyla canlı hareket testi (bulutta kamera yok). Sırtüstü egzersizlerde (topuk
+  kaydırma, düz bacak kaldırma, köprü) MediaPipe'ın yatan kişiyi algılama başarısı sahada denenmeli.
+- Topuk yükseltmede ayak noktaları (MediaPipe foot index/heel) gürültülü olabilir; eşik kalibrasyonu gerekebilir.
+- Sesli komutlar tarayıcı desteğine bağlı (Android Chrome: var; iOS Safari: kısıtlı). Komut tanıma Google
+  sunucularını kullanabilir (tarayıcı davranışı).
+- Egzersiz gösterimleri video değil, sentetik manken animasyonudur.
+- Protokol bir şablondur; klinik doğrulama ve hekim düzenlemesi gerekir.
 
-## Doğrulanamayanlar
+## Sonraki adımlar
 
-- Fiziksel telefon kamerasıyla canlı hareket (bulutta kamera yok). Yerine: sahte kamera akışı +
-  gerçek insan fotoğrafı ile gerçek MediaPipe çıkarımı (omuz abdüksiyonu ~90° → 96°/103° ölçüldü).
-- Android/iOS derlemesi (Android SDK / Xcode yok).
-
-## Sonraki adımlar (öncelik sırasıyla)
-
-1. Push + Pages'i etkinleştir, gerçek telefonda (Android Chrome, iOS Safari) kamera testi.
-2. Gerçek hastalarla goniometre referanslı doğrulama; egzersiz başına eşik kalibrasyonu
-   (özellikle omuz kaldırma eşiği – normal skapular ritim yanlış alarm verebilir).
-3. Arka uç: `DataStore` için REST/Firebase uygulaması, gerçek kimlik doğrulama, KVKK uyumu.
-4. Program bağlantısı için QR kod; doktor tarafında bildirim/uyarı (düşük uyum, artan ağrı).
-5. Ek egzersizler (ayak bileği dorsifleksiyonu, kalça fleksiyonu, düz bacak kaldırma, omuz dış rotasyonu).
-6. Capacitor native kamera/MediaPipe eklentisi ile performans iyileştirmesi; uygulama mağazası paketleme.
+1. Gerçek hastalarla sahada deneme (özellikle yatarak egzersizler), eşik kalibrasyonu.
+2. Gerçek egzersiz videoları / fizyoterapist ses kayıtları eklemek.
+3. Arka uç (hasta-doktor senkronizasyonu), kimlik doğrulama, KVKK.
+4. Ek ÖÇB içerikleri: yürüyüş eğitimi, koşu ve sıçrama testleri (Faz 4–5), LSI (bacaklar arası simetri) ölçümü.
+5. Program bağlantısı için QR kod.
 
 ## Kaldığım nokta
 
-Tüm planlanan bağımsız işler tamamlandı ve yerelde commit edildi. Bekleyen tek iş GitHub'a push
-(yukarıdaki engel 1). Yeni oturum başlarsa: `npm install && npm test && npm run build && npm run e2e`.
+ÖÇB odaklı sürüm tamamlandı, test edildi ve push edildi. Yeni oturumda:
+`npm install && npm test && npm run build && npm run e2e`.

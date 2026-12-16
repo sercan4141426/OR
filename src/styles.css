@@ -130,3 +130,35 @@ th { color: var(--text-2); font-weight: 600; }
 .chart .tip { position: absolute; pointer-events: none; background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: 8px; padding: 6px 8px; font-size: 0.8rem; white-space: nowrap; transform: translate(-50%, -110%); }
 .chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .linkish { background: none; border: none; color: var(--primary); padding: 4px; min-height: auto; font-size: 0.85rem; }
+
+/* Anatomical regions */
+:root { --body: #e7edf4; --body-line: #c3cfdc; }
+@media (prefers-color-scheme: dark) { :root { --body: #2a313b; --body-line: #3b4552; } }
+.bodymap-figs { display: flex; justify-content: center; gap: 18px; }
+.bodymap-fig { width: 120px; height: auto; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; padding-bottom: 4px; }
+.chip { flex: none; min-height: 36px; padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; display: inline-flex; gap: 6px; align-items: center; background: var(--surface); }
+.chip.on { background: var(--c, var(--primary)); color: #fff; border-color: transparent; }
+.chip .dot, .region-label .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--primary)); display: inline-block; }
+.chip.on .dot { background: #fff; }
+.chip .n { font-size: 0.75rem; opacity: 0.8; }
+.region-label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-2); font-weight: 600; }
+.ex-card { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; align-items: center; }
+.ex-card .thumb { background: var(--surface-2); border-radius: 12px; overflow: hidden; }
+.ex-card h3 { margin: 4px 0; }
+.tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.preview { display: block; background: var(--surface-2); border-radius: 12px; }
+.phase-bar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 10px 0 4px; }
+.phase-bar div { height: 8px; border-radius: 999px; background: var(--surface-2); }
+.phase-bar div.done { background: var(--accent); }
+.phase-bar div.now { background: var(--primary); }
+.milestone { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.milestone:last-child { border-bottom: 0; }
+.assistant { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.mic.on { background: var(--bad); color: #fff; border-color: transparent; }
+.timer-ring { position: relative; width: min(64vw, 260px); aspect-ratio: 1; margin: 10px auto; }
+.timer-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.timer-ring .center { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+.timer-ring .sec { font-size: 3.4rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.narr-line { padding: 6px 8px; border-radius: 8px; }
+.narr-line.on { background: color-mix(in srgb, var(--primary) 14%, transparent); }

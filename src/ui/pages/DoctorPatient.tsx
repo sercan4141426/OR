@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { EXERCISE_LIST, FORM_MESSAGES, getExercise, type ExerciseId } from '../../core/exercises';
+import { ACL_EXERCISES, FORM_MESSAGES, getExercise, isGuided, type ExerciseId } from '../../core/exercises';
+import { PHASES, programForWeek } from '../../core/acl/protocol';
+import { REGIONS } from '../../core/regions';
+import { aclStatus, applyAclProgram } from '../../data/aclProgram';
+import { AclHeader, Milestones, PhaseGoals, Precautions } from '../components/AclPanels';
+import { RegionLabel } from '../components/BodyMap';
 import type { SideSetting } from '../../core/types';
 import type { Assignment, SessionRecord } from '../../data/models';
 import { store, useStoreData } from '../appStore';
@@ -10,11 +15,12 @@ import { shareLink, shareOrDownload } from '../../platform';
 import { deg, fmtDate, fmtDay, pct, qualityBadge, sideLabel } from '../format';
 import { LineChart } from '../components/LineChart';
 
-type Tab = 'program' | 'progress' | 'sessions' | 'info';
+type Tab = 'protocol' | 'program' | 'progress' | 'sessions' | 'info';
 
 export function DoctorPatient({ patientId }: { patientId: string }) {
   useStoreData();
-  const [tab, setTab] = useState<Tab>('program');
+  const [tab, setTab] = useState<Tab>(() => (store.getPatient(patientId)?.acl ? 'protocol' : 'program'));
+  const [applied, setApplied] = useState('');
   const [editing, setEditing] = useState<Assignment | 'new' | null>(null);
   const [linkMsg, setLinkMsg] = useState('');
   const [link, setLink] = useState('');
@@ -24,7 +30,12 @@ export function DoctorPatient({ patientId }: { patientId: string }) {
   const assignments = store.listAssignments(patientId);
   const sessions = store.listSessions(patientId);
   const adh = adherence(sessions, assignments);
-  const exerciseIds = [...new Set([...assignments.map((a) => a.exerciseId), ...sessions.map((s) => s.exerciseId)])];
+  const exerciseIds = [...new Set([...assignments.map((a) => a.exerciseId), ...sessions.map((s) => s.exerciseId)])].filter((id) => !isGuided(getExercise(id)));
+  const status = aclStatus(store, patient);
+  const applyProgram = () => {
+    const r = applyAclProgram(store, patientId);
+    setApplied(`Faz ${r.phase} programı oluşturuldu (${r.added} egzersiz). Hastaya yeni program bağlantısını gönderin.`);
+  };
 
   const share = async () => {
     const url = programLink(location.href, patient, assignments);
@@ -57,12 +68,60 @@ export function DoctorPatient({ patientId }: { patientId: string }) {
       </div>
 
       <div className="tabs">
-        {(['program', 'progress', 'sessions', 'info'] as Tab[]).map((t) => (
+        {((patient.acl ? ['protocol'] : []).concat(['program', 'progress', 'sessions', 'info']) as Tab[]).map((t) => (
           <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
-            {{ program: 'Program', progress: 'İlerleme', sessions: 'Seanslar', info: 'Bilgiler' }[t]}
+            {{ protocol: 'ÖÇB Protokolü', program: 'Program', progress: 'İlerleme', sessions: 'Seanslar', info: 'Bilgiler' }[t]}
           </button>
         ))}
       </div>
+
+      {tab === 'protocol' && status && (
+        <>
+          <div className="card">
+            <AclHeader patient={patient} status={status} />
+            <h3 style={{ marginTop: 12 }}>Faz hedefleri</h3>
+            <PhaseGoals status={status} />
+            {status.programOutdated && (
+              <div className="notice warn" style={{ marginTop: 12 }} data-testid="program-outdated">
+                Hasta {status.phase.name} dönemine geçti; aktif program önceki faza ait.
+              </div>
+            )}
+            <div className="row" style={{ marginTop: 12 }}>
+              <button className="primary" onClick={applyProgram} data-testid="apply-protocol">
+                {status.programOutdated ? `${status.phase.name.split(' ·')[0]} programına geç` : 'Bu haftanın programını yeniden oluştur'}
+              </button>
+              <button onClick={share} disabled={!assignments.length}>🔗 Hastaya gönder</button>
+            </div>
+            {applied && <p className="small" style={{ marginTop: 8 }}>{applied}</p>}
+            {link && <textarea readOnly rows={3} value={link} onFocus={(e) => e.target.select()} style={{ marginTop: 8, fontSize: '0.75rem' }} />}
+          </div>
+          <div className="card"><Milestones status={status} /></div>
+          <Precautions patient={patient} status={status} />
+          <div className="card">
+            <h2>Protokol yol haritası</h2>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Faz</th><th>Hafta</th><th>Egzersiz sayısı</th><th>Bölgeler</th></tr></thead>
+                <tbody>
+                  {PHASES.map((ph) => {
+                    const rx = programForWeek(patient.acl!, ph.weeks[0] + 0.5);
+                    const regions = [...new Set(rx.map((r) => REGIONS[getExercise(r.exerciseId).region].short))];
+                    return (
+                      <tr key={ph.id} style={{ fontWeight: ph.id === status.phase.id ? 700 : 400 }}>
+                        <td>{ph.name}</td>
+                        <td>{ph.weeks[0]}–{ph.id === 5 ? '…' : ph.weeks[1]}</td>
+                        <td>{rx.length}</td>
+                        <td style={{ whiteSpace: 'normal' }}>{regions.join(', ')}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="small muted">Şablon, yaygın kullanılan kriter ve zaman temelli ÖÇB protokollerine dayanır; her reçeteyi klinik değerlendirmenize göre düzenleyin.</p>
+          </div>
+        </>
+      )}
 
       {tab === 'program' && (
         <>
@@ -78,12 +137,13 @@ export function DoctorPatient({ patientId }: { patientId: string }) {
                 const def = getExercise(a.exerciseId);
                 return (
                   <li key={a.id} data-testid="assignment-row">
+                    <RegionLabel region={def.region} />
                     <div className="row between">
                       <strong style={{ opacity: a.active ? 1 : 0.5 }}>{def.name}</strong>
-                      <span className={`badge ${a.active ? 'good' : ''}`}>{a.active ? 'Aktif' : 'Pasif'}</span>
+                      <span className={`badge ${a.active ? 'good' : ''}`}>{a.active ? (a.phase ? `Aktif · Faz ${a.phase}` : 'Aktif') : 'Pasif'}</span>
                     </div>
                     <div className="muted small">
-                      {sideLabel(a.side)} · hedef {a.targetAngle}° (normal {def.normalRange[0]}–{def.normalRange[1]}°) · {a.sets}×{a.targetReps} · günde {a.timesPerDay}
+                      {sideLabel(a.side)} · {isGuided(def) ? `${def.guided!.holdSec} sn tutma (sesli zamanlayıcı)` : `hedef ${a.targetAngle}° (normal ${def.normalRange[0]}–${def.normalRange[1]}°)`} · {a.sets}×{a.targetReps} · günde {a.timesPerDay}
                     </div>
                     {a.notes && <div className="small">📝 {a.notes}</div>}
                     <div className="row" style={{ marginTop: 6 }}>
@@ -196,7 +256,7 @@ function SessionRow({ s, open, onToggle }: { s: SessionRecord; open: boolean; on
 }
 
 function AssignmentForm({ patientId, defaultSide, initial, onDone }: { patientId: string; defaultSide: SideSetting; initial?: Assignment; onDone: () => void }) {
-  const [exerciseId, setExerciseId] = useState<ExerciseId>(initial?.exerciseId ?? 'knee_flexion_standing');
+  const [exerciseId, setExerciseId] = useState<ExerciseId>(initial?.exerciseId ?? 'heel_slide');
   const def = getExercise(exerciseId);
   const [side, setSide] = useState<SideSetting>(initial?.side ?? (defaultSide === 'bilateral' ? 'right' : defaultSide));
   const [targetAngle, setTargetAngle] = useState(initial?.targetAngle ?? def.defaultTarget);
@@ -212,8 +272,8 @@ function AssignmentForm({ patientId, defaultSide, initial, onDone }: { patientId
   };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (Math.abs(targetAngle - def.restAngle) < 10) return setErr(`Hedef açı başlangıç açısından (${def.restAngle}°) en az 10° farklı olmalı.`);
-    if (def.direction === 'increase' ? targetAngle < def.restAngle : targetAngle > def.restAngle) return setErr('Hedef açı hareket yönüyle uyumsuz.');
+    if (!isGuided(def) && Math.abs(targetAngle - def.restAngle) < 10) return setErr(`Hedef açı başlangıç açısından (${def.restAngle}°) en az 10° farklı olmalı.`);
+    if (!isGuided(def) && (def.direction === 'increase' ? targetAngle < def.restAngle : targetAngle > def.restAngle)) return setErr('Hedef açı hareket yönüyle uyumsuz.');
     const data = { exerciseId, side: side === 'bilateral' ? 'left' as const : side, targetAngle, targetReps, sets, timesPerDay, notes: notes.trim() || undefined };
     if (initial) store.updateAssignment(initial.id, data);
     else store.addAssignment({ ...data, patientId, active: true });
@@ -225,9 +285,9 @@ function AssignmentForm({ patientId, defaultSide, initial, onDone }: { patientId
       <div className="field">
         <label htmlFor="as-ex">Egzersiz</label>
         <select id="as-ex" value={exerciseId} onChange={(e) => changeExercise(e.target.value as ExerciseId)}>
-          {EXERCISE_LIST.map((d) => <option key={d.id} value={d.id}>{d.region} – {d.name}</option>)}
+          {ACL_EXERCISES.map((d) => <option key={d.id} value={d.id}>{REGIONS[d.region].short} – {d.name}</option>)}
         </select>
-        <p className="small muted" style={{ marginTop: 4 }}>{def.description} Normal aralık {def.normalRange[0]}–{def.normalRange[1]}°. {def.direction === 'decrease' ? 'Açı azaldıkça hareket ilerler (0° = tam ekstansiyon).' : ''}</p>
+        <p className="small muted" style={{ marginTop: 4 }}>{def.description} {isGuided(def) ? `Sesli zamanlayıcı ile ${def.guided!.holdSec} sn tutma.` : `Normal aralık ${def.normalRange[0]}–${def.normalRange[1]}°.`} {def.direction === 'decrease' && !isGuided(def) ? 'Açı azaldıkça hareket ilerler (0° = tam ekstansiyon).' : ''}</p>
       </div>
       <div className="grid grid-3">
         <div className="field">
@@ -236,7 +296,7 @@ function AssignmentForm({ patientId, defaultSide, initial, onDone }: { patientId
             <option value="right">Sağ</option><option value="left">Sol</option>
           </select>
         </div>
-        <div className="field"><label htmlFor="as-angle">Hedef açı (°)</label><input id="as-angle" type="number" inputMode="numeric" value={targetAngle} onChange={(e) => setTargetAngle(Number(e.target.value))} /></div>
+        {!isGuided(def) && <div className="field"><label htmlFor="as-angle">Hedef açı (°)</label><input id="as-angle" type="number" inputMode="numeric" value={targetAngle} onChange={(e) => setTargetAngle(Number(e.target.value))} /></div>}
         <div className="field"><label htmlFor="as-reps">Tekrar</label><input id="as-reps" type="number" min={1} max={50} value={targetReps} onChange={(e) => setTargetReps(Number(e.target.value))} /></div>
         <div className="field"><label htmlFor="as-sets">Set</label><input id="as-sets" type="number" min={1} max={10} value={sets} onChange={(e) => setSets(Number(e.target.value))} /></div>
         <div className="field"><label htmlFor="as-tpd">Günde kaç kez</label><input id="as-tpd" type="number" min={1} max={6} value={timesPerDay} onChange={(e) => setTimesPerDay(Number(e.target.value))} /></div>
