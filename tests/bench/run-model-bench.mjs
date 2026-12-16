@@ -21,9 +21,9 @@ const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.j
 await new Promise((r) => server.stdout.on('data', (d) => String(d).includes(String(PORT)) && r()));
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 const SCENARIOS = {
-  static: { frames: 45, noise: 6 },
+  static: { frames: 120, noise: 6 },
   static_clean: { frames: 30, noise: 0 },
-  lowlight: { frames: 45, noise: 12, brightness: 0.3 },
+  lowlight: { frames: 120, noise: 12, brightness: 0.3 },
   camera_shake: { frames: 45, noise: 6, shakePx: 10 },
   mirrored: { frames: 20, noise: 6, mirror: true },
   lying_rot90: { frames: 30, noise: 6, rotate: 90 },

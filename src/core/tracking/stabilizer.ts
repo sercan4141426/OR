@@ -69,13 +69,21 @@ export interface StabilizerConfig {
   swapCorrection: boolean;
   /** Still detection */
   stillEnterSpeed: number;
+  /** Frames in the window used to decide that a landmark became still. */
+  stillWindow: number;
+  /** Smallest displacement (torso units) that counts as real motion of a still landmark. */
+  stillMinMove: number;
   stillExitK: number;
+  /** Max ratio of contralateral displacement explained as estimator leakage (0 disables). */
+  leakMax: number;
   stillMinNoise: number;
   /** Upper bound of the learned noise std (torso units). */
   stillMaxNoise: number;
   stillConfirmFrames: number;
   /** Deadband (in units of noise std) applied to the displayed position while still. */
   deadbandK: number;
+  /** Deadband floor as a fraction of the motion threshold. */
+  deadbandFrac: number;
   /** Relative per-frame segment length change considered a glitch. */
   segmentJump: number;
   /** Root speed (torso units/s) above which coherent motion is treated as camera motion. */
@@ -85,9 +93,9 @@ export interface StabilizerConfig {
 /** Defaults chosen by the parameter search in scripts/tune-filters.ts (see FILTER_COMPARISON.md). */
 export const DEFAULT_STABILIZER: StabilizerConfig = {
   filter: {
-    method: 'oneeuro',
-    oneEuro: { minCutoff: 0.8, beta: 0.6, dCutoff: 1.0 },
-    kalman: { q: 6, r: 0.02, adaptive: true },
+    method: 'kalman',
+    oneEuro: { minCutoff: 1.5, beta: 3, dCutoff: 1.0 },
+    kalman: { q: 2, r: 0.04, adaptive: true },
     emaAlpha: 0.35,
     medianWindow: 5,
   },
@@ -97,11 +105,15 @@ export const DEFAULT_STABILIZER: StabilizerConfig = {
   lostResetMs: 400,
   swapCorrection: true,
   stillEnterSpeed: 0.25,
+  stillWindow: 8,
+  stillMinMove: 0.08,
   stillExitK: 4,
+  leakMax: 0.25,
   stillMinNoise: 0.006,
   stillMaxNoise: 0.025,
   stillConfirmFrames: 3,
   deadbandK: 2.5,
+  deadbandFrac: 0.5,
   segmentJump: 0.35,
   cameraMotionSpeed: 0.6,
 };
@@ -128,6 +140,13 @@ export const SEGMENTS: [number, number, string][] = [
   [LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, 'sağ humerus'],
   [LM.RIGHT_ELBOW, LM.RIGHT_WRIST, 'sağ önkol'],
 ];
+/** Contralateral partner of each leg landmark (knee, ankle, heel, toe). */
+const PARTNER: Record<number, number> = {
+  [LM.LEFT_KNEE]: LM.RIGHT_KNEE, [LM.RIGHT_KNEE]: LM.LEFT_KNEE,
+  [LM.LEFT_ANKLE]: LM.RIGHT_ANKLE, [LM.RIGHT_ANKLE]: LM.LEFT_ANKLE,
+  [LM.LEFT_HEEL]: LM.RIGHT_HEEL, [LM.RIGHT_HEEL]: LM.LEFT_HEEL,
+  [LM.LEFT_FOOT_INDEX]: LM.RIGHT_FOOT_INDEX, [LM.RIGHT_FOOT_INDEX]: LM.LEFT_FOOT_INDEX,
+};
 const ROOT = [LM.LEFT_SHOULDER, LM.RIGHT_SHOULDER, LM.LEFT_HIP, LM.RIGHT_HIP];
 
 interface LmState {
@@ -149,6 +168,12 @@ interface LmState {
   baseline: [number, number] | null;
   noiseVar: number;
   prevRel: [number, number] | null;
+  window: [number, number][];
+  leakAB: number;
+  leakAA: number;
+  leakBB: number;
+  rawPrev: [number, number] | null;
+  diffs: number[];
   reliability: number;
   reacquireUntil: number;
 }
@@ -203,6 +228,12 @@ export class PoseStabilizer {
       baseline: null,
       noiseVar: this.cfg.stillMinNoise ** 2,
       prevRel: null,
+      window: [],
+      leakAB: 0,
+      leakAA: 0,
+      leakBB: 0,
+      rawPrev: null,
+      diffs: [],
       reliability: 0,
       reacquireUntil: 0,
     };
@@ -399,43 +430,82 @@ export class PoseStabilizer {
       // calibration samples
       if (this.calibrating) this.calibrating.samples[i].push(rel);
 
-      // state machine with hysteresis
+      // robust per-landmark noise estimate from raw frame-to-frame differences (median based),
+      // updated only while the landmark is not confirmed moving
+      const rawRel: [number, number] = [meas[i][0] - root[0], meas[i][1] - root[1]];
+      if (s.rawPrev && s.state !== 'moving') {
+        s.diffs.push(dist(rawRel, s.rawPrev));
+        if (s.diffs.length > 15) s.diffs.shift();
+        if (s.diffs.length >= 5) {
+          const med = [...s.diffs].sort((x, y) => x - y)[s.diffs.length >> 1];
+          // median |d| of a 2D gaussian difference ~ 1.18 * sqrt(2) * sigma
+          const sigma = med / 1.67;
+          s.noiseVar = Math.min(Math.max(0.9 * s.noiseVar + 0.1 * sigma * sigma, cfg.stillMinNoise ** 2), cfg.stillMaxNoise ** 2);
+        }
+      }
+      s.rawPrev = rawRel;
+      s.window.push(rel);
+      if (s.window.length > cfg.stillWindow) s.window.shift();
+
+      // still/moving state machine with hysteresis (body-size normalised thresholds)
       const noise = Math.max(Math.sqrt(s.noiseVar), cfg.stillMinNoise);
+      const exitThr = Math.max(cfg.stillExitK * noise, cfg.stillMinMove);
       if (s.state !== 'still') {
-        s.stillCount = speed < cfg.stillEnterSpeed ? s.stillCount + 1 : 0;
-        if (s.stillCount >= cfg.stillConfirmFrames * 2) {
+        let spread = Infinity;
+        if (s.window.length >= cfg.stillWindow) {
+          const mx = s.window.reduce((q, p) => q + p[0], 0) / s.window.length;
+          const my = s.window.reduce((q, p) => q + p[1], 0) / s.window.length;
+          spread = Math.max(...s.window.map((p) => Math.hypot(p[0] - mx, p[1] - my)));
+        }
+        if (spread < 0.5 * exitThr) {
           s.state = 'still';
-          s.anchor = rel;
+          const mx = s.window.reduce((q, p) => q + p[0], 0) / s.window.length;
+          const my = s.window.reduce((q, p) => q + p[1], 0) / s.window.length;
+          s.anchor = [mx, my];
           s.moveCount = 0;
         } else if (s.state === 'unknown') s.state = 'moving';
       } else {
-        const d = dist(rel, s.anchor!);
-        s.moveCount = d > cfg.stillExitK * noise ? s.moveCount + 1 : 0;
+        let d = dist(rel, s.anchor!);
+        // cross-limb leakage compensation: while the contralateral partner moves, a small
+        // displacement of this (still) landmark that is proportional and strongly correlated
+        // to the partner's displacement is treated as estimator leakage, not real motion
+        const pi = PARTNER[i];
+        const ps = pi !== undefined ? this.st[pi] : null;
+        if (cfg.leakMax > 0 && ps && ps.state === 'moving' && ps.anchor && ps.prevRel) {
+          const dA: [number, number] = [ps.prevRel[0] - ps.anchor[0], ps.prevRel[1] - ps.anchor[1]];
+          const dB: [number, number] = [rel[0] - s.anchor![0], rel[1] - s.anchor![1]];
+          s.leakAB += dA[0] * dB[0] + dA[1] * dB[1];
+          s.leakAA += dA[0] * dA[0] + dA[1] * dA[1];
+          s.leakBB += dB[0] * dB[0] + dB[1] * dB[1];
+          const c = s.leakAA > 1e-9 ? s.leakAB / s.leakAA : 0;
+          const corr = s.leakAB / Math.sqrt(Math.max(1e-12, s.leakAA * s.leakBB));
+          if (c > 0 && c <= cfg.leakMax && corr > 0.7) d = dist(dB, [c * dA[0], c * dA[1]]);
+        } else {
+          s.leakAB = s.leakAA = s.leakBB = 0;
+        }
+        s.moveCount = d > exitThr ? s.moveCount + 1 : 0;
         if (s.moveCount >= cfg.stillConfirmFrames) {
           s.state = 'moving';
-          s.stillCount = 0;
-        } else {
-          // learn noise while still, only from residuals that are clearly noise (d < 2 sigma);
-          // larger residuals may be the start of a slow real movement and must not inflate the
-          // deadband (that feedback loop would lock the joint as "still")
-          if (d < 2 * noise) s.noiseVar = Math.min(0.98 * s.noiseVar + 0.02 * d * d, cfg.stillMaxNoise ** 2);
-          // slow anchor drift follow
-          s.anchor = [s.anchor![0] + 0.02 * (rel[0] - s.anchor![0]), s.anchor![1] + 0.02 * (rel[1] - s.anchor![1])];
+          s.window = [];
+        } else if (d < 0.5 * exitThr) {
+          // very slow anchor follow (posture settling), never across the motion threshold
+          s.anchor = [s.anchor![0] + 0.01 * (rel[0] - s.anchor![0]), s.anchor![1] + 0.01 * (rel[1] - s.anchor![1])];
         }
       }
 
-      // displayed position: deadband while still, immediate follow while moving
+      // displayed position: while still, a soft deadband around the stillness anchor hides the
+      // estimator's slow wander; anything beyond the deadband is shown immediately, and once
+      // motion is confirmed the point follows the filtered estimate directly
       const target = s.pos;
-      if (!s.shown || s.state !== 'still' || cfg.deadbandK <= 0) s.shown = target;
+      if (s.state !== 'still' || cfg.deadbandK <= 0 || !s.anchor) s.shown = target;
       else {
-        const db = cfg.deadbandK * noise;
-        const dx = target[0] - s.shown[0];
-        const dy = target[1] - s.shown[1];
+        const db = Math.max(cfg.deadbandK * noise, cfg.deadbandFrac * exitThr);
+        const anchorAbs: [number, number] = [s.anchor[0] + root[0], s.anchor[1] + root[1]];
+        const dx = target[0] - anchorAbs[0];
+        const dy = target[1] - anchorAbs[1];
         const dd = Math.hypot(dx, dy);
-        if (dd > db) {
-          const k = (dd - db) / dd;
-          s.shown = [s.shown[0] + dx * k, s.shown[1] + dy * k];
-        }
+        const k = dd > db ? (dd - db) / dd : 0;
+        s.shown = [anchorAbs[0] + dx * k, anchorAbs[1] + dy * k];
       }
       out[i] = this.toNorm(s.shown, S, a, out[i].z, out[i].visibility ?? 1);
       tracks[i] = {
