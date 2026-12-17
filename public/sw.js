@@ -19,8 +19,8 @@ self.addEventListener('fetch', (e) => {
   const sameOrigin = url.origin === self.location.origin;
   const isModel = url.hostname === 'storage.googleapis.com' && url.pathname.includes('mediapipe-models');
   if (!sameOrigin && !isModel) return;
-  // the v2 preview under ./v2/ has its own service worker
-  if (sameOrigin && url.pathname.startsWith(new URL('./v2/', self.location).pathname)) return;
+  // the v2/v3 previews under ./v2/ and ./v3/ have their own service workers
+  if (sameOrigin && ['./v2/', './v3/'].some((p) => url.pathname.startsWith(new URL(p, self.location).pathname))) return;
 
   // HTML: network first so updates arrive quickly, cache fallback offline.
   if (req.mode === 'navigate') {

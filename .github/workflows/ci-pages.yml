@@ -40,6 +40,15 @@ jobs:
             (cd ../v2 && npm ci && npm run build)
             mkdir -p dist/v2 && cp -r ../v2/dist/. dist/v2/
           fi
+      # Preview of the v3 development branch at <site>/v3/
+      - name: Build v3 preview
+        run: |
+          if git ls-remote --exit-code --heads origin claude/v3-doctor-integration >/dev/null; then
+            git fetch --depth 1 origin claude/v3-doctor-integration
+            git worktree add ../v3 FETCH_HEAD
+            (cd ../v3 && npm ci && npm run build)
+            mkdir -p dist/v3 && cp -r ../v3/dist/. dist/v3/
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
