@@ -40,7 +40,7 @@ function styleFor(def: ExerciseDef, side: Side): AvatarStyle {
  * Reference demonstration panel: 3D avatar playing the correct movement in a loop, independent
  * of the camera analysis (the patient is never judged against the video's timing).
  */
-export function ReferencePanel({ def, side, target, compact = false }: { def: ExerciseDef; side: Side; target?: number; compact?: boolean }) {
+export function ReferencePanel({ def, side, target, compact = false, pip = false }: { def: ExerciseDef; side: Side; target?: number; compact?: boolean; pip?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const avatarRef = useRef<Avatar3D | null>(null);
   const [playing, setPlaying] = useState(true);
@@ -115,11 +115,11 @@ export function ReferencePanel({ def, side, target, compact = false }: { def: Ex
   const stableLimb = spec.stableLimb(side);
 
   return (
-    <div className={`ref-panel ${compact ? 'compact' : ''}`} data-testid="reference-panel">
-      <div className="ref-head">
+    <div className={`ref-panel ${compact ? 'compact' : ''} ${pip ? 'ref-pip' : ''}`} data-testid="reference-panel">
+      {!pip && <div className="ref-head">
         <span className="ref-title">Doğru hareket</span>
         <span className="badge warn" title="Animasyonlar klinik uzman onayı bekleyen taslaktır">Taslak · uzman onayı bekliyor</span>
-      </div>
+      </div>}
       {failed ? (
         <div className="ref-fallback">3D gösterim bu cihazda açılamadı (WebGL yok). Talimatları sesli dinleyebilirsiniz.</div>
       ) : (
@@ -137,7 +137,7 @@ export function ReferencePanel({ def, side, target, compact = false }: { def: Ex
           onPointerLeave={() => (drag.current = null)}
         />
       )}
-      <div className="ref-legend">
+      {!pip && <div className="ref-legend">
         <span className="leg-chip" style={{ ['--c' as string]: REGIONS[def.region].color }}>
           <span className="dot" /> Hareket eden: {def.sideMode === 'bilateral' ? spec.activeLimb(side) : `${sideTr} ${def.region === 'omuz' || def.region === 'dirsek' ? 'kol' : 'bacak'}`}
         </span>
@@ -146,7 +146,14 @@ export function ReferencePanel({ def, side, target, compact = false }: { def: Ex
             🔒 Sabit kalacak: {stableLimb}
           </span>
         )}
-      </div>
+      </div>}
+      {pip ? (
+        <div className="ref-controls pip-controls" role="toolbar" aria-label="Video kontrolleri">
+          <button onClick={() => { setFreeze(null); setPlaying(!playing); }} aria-label={playing ? 'Duraklat' : 'Oynat'} data-testid="ref-play">{playing && !freeze ? '⏸' : '▶'}</button>
+          <button className={speed === 0.5 ? 'on' : ''} onClick={() => setSpeed(speed === 0.5 ? 1 : 0.5)} aria-label="Yavaş oynat">{speed === 0.5 ? '½×' : '1×'}</button>
+          <button onClick={() => setView(view === 'front' ? 'side' : 'front')} aria-label="Görünüm">{view === 'front' ? 'Ön' : 'Yan'}</button>
+        </div>
+      ) : (
       <div className="ref-controls" role="toolbar" aria-label="Video kontrolleri">
         <button onClick={() => { setFreeze(null); setPlaying(!playing); }} aria-label={playing ? 'Duraklat' : 'Oynat'} data-testid="ref-play">{playing && !freeze ? '⏸' : '▶'}</button>
         <button onClick={() => { state.current.t = 0; setFreeze(null); setPlaying(true); }} aria-label="Baştan oynat">⟲</button>
@@ -158,6 +165,7 @@ export function ReferencePanel({ def, side, target, compact = false }: { def: Ex
         <button className={ghost ? 'on' : ''} onClick={() => setGhost(!ghost)} aria-label="Hedef pozisyon gölgesi">Hedef</button>
         <button onClick={() => (narr >= 0 ? stopNarr.current?.() : (stopNarr.current = narrate(narrationFor(def, target), setNarr)))} aria-label="Sesli anlatım">{narr >= 0 ? '⏹' : '🔊'}</button>
       </div>
+      )}
     </div>
   );
 }

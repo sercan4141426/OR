@@ -1,7 +1,9 @@
 import { getExercise, isGuided } from '../../core/exercises';
 import { store } from '../appStore';
 import { go } from '../router';
-import { SessionV2 as ExerciseSession } from '../session/SessionV2';
+import { SessionV3 as ExerciseSession } from '../session/SessionV3';
+import { activeProgram, effectiveWeek } from '../../data/programs';
+import { SURGERY_LABELS } from '../../data/models';
 import { GuidedSession } from './GuidedSession';
 
 export function PatientExercise({ patientId, assignmentId }: { patientId: string; assignmentId: string }) {
@@ -10,6 +12,9 @@ export function PatientExercise({ patientId, assignmentId }: { patientId: string
     return <div className="card"><p>Egzersiz bulunamadı.</p><button onClick={() => go(`patient/${patientId}`)}>Geri</button></div>;
   }
   const back = () => go(`patient/${patientId}`);
+  const patient = store.getPatient(patientId);
+  const prog = activeProgram(store, patientId);
+  const plan = prog && a.programId === prog.id && patient ? effectiveWeek(prog, patient.surgeryDate).plan : null;
   if (isGuided(getExercise(a.exerciseId))) {
     return <GuidedSession exerciseId={a.exerciseId} side={a.side} targetReps={a.targetReps} sets={a.sets} patientId={patientId} assignmentId={a.id} onExit={back} />;
   }
@@ -22,6 +27,11 @@ export function PatientExercise({ patientId, assignmentId }: { patientId: string
       sets={a.sets}
       patientId={patientId}
       assignmentId={a.id}
+      maxAngle={a.maxAngle}
+      minAngle={a.minAngle}
+      week={a.week}
+      surgeryLabel={patient?.surgeryType ? SURGERY_LABELS[patient.surgeryType] : undefined}
+      doctorNote={[a.notes, plan?.doctorNotes && !plan.doctorNotes.startsWith('DEMO') ? plan.doctorNotes : ''].filter(Boolean).join(' ') || undefined}
       onExit={back}
     />
   );

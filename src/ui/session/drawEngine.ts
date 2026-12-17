@@ -18,6 +18,9 @@ export interface DrawOpts {
   overlayRaw?: boolean;
   chain: [number, number, number];
   angle: number | null;
+  /** Overlay mode: keep the canvas transparent (the live <video> is shown underneath). */
+  transparent?: boolean;
+  /** Source image aspect (needed when no image is drawn). */
 }
 
 /**
@@ -27,14 +30,17 @@ export interface DrawOpts {
 export function drawEngineFrame(ctx: CanvasRenderingContext2D, image: CanvasImageSource | null, aspect: number, f: EngineFrame | null, o: DrawOpts) {
   const { width: W, height: H } = ctx.canvas;
   ctx.save();
-  ctx.fillStyle = '#0b0e12';
-  ctx.fillRect(0, 0, W, H);
+  if (o.transparent) ctx.clearRect(0, 0, W, H);
+  else {
+    ctx.fillStyle = '#0b0e12';
+    ctx.fillRect(0, 0, W, H);
+  }
   const scale = Math.min(W / aspect, H);
   const iw = aspect * scale;
   const ih = scale;
   const ox = (W - iw) / 2;
   const oy = (H - ih) / 2;
-  if (image) {
+  if (image && !o.transparent) {
     if (o.mirrored) {
       ctx.translate(W, 0);
       ctx.scale(-1, 1);
@@ -142,4 +148,21 @@ export function meanLuma(image: CanvasImageSource, scratch: HTMLCanvasElement): 
   let s = 0;
   for (let i = 0; i < d.length; i += 4) s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
   return s / (d.length / 4);
+}
+
+/** Bounding box (canvas CSS pixels) of the given landmarks, for keeping overlays off the tracked limb. */
+export function landmarkBox(f: EngineFrame | null, idx: number[], cssW: number, cssH: number, aspect: number, mirrored: boolean) {
+  if (!f?.stab) return null;
+  const scale = Math.min(cssW / aspect, cssH);
+  const iw = aspect * scale;
+  const ox = (cssW - iw) / 2;
+  const oy = (cssH - scale) / 2;
+  const pts = idx.filter((i) => f.stab!.reliability[i] > 0).map((i) => {
+    const p = f.stab!.landmarks[i];
+    return [ox + (mirrored ? 1 - p.x : p.x) * iw, oy + p.y * scale] as const;
+  });
+  if (!pts.length) return null;
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  return { x: Math.min(...xs) - 20, y: Math.min(...ys) - 20, w: Math.max(...xs) - Math.min(...xs) + 40, h: Math.max(...ys) - Math.min(...ys) + 40 };
 }

@@ -14,6 +14,7 @@ import { BodyMap, RegionChips } from '../components/BodyMap';
 import { ExerciseCard } from '../components/ExerciseCard';
 import { AclHeader, Milestones, PhaseGoals } from '../components/AclPanels';
 import { useVoiceCommands } from '../components/useVoiceCommands';
+import { assistant } from '../../platform/assistant';
 import { DoctorInstructions, RehabCalendar, Reminders, WeeklyProgress } from '../components/PatientCards';
 
 export function PatientHome({ patientId }: { patientId: string }) {
@@ -88,7 +89,7 @@ export function PatientHome({ patientId }: { patientId: string }) {
         </div>
         {status ? <AclHeader patient={patient} status={status} /> : <p className="muted small">{patient.diagnosis}</p>}
         <div className="assistant" style={{ marginTop: 12 }}>
-          <button className="primary" onClick={() => narrate(briefing())} data-testid="assistant-brief">🔊 Sesli asistan: bugünüm</button>
+          <button className="primary" onClick={() => (assistant.active ? narrate(briefing()) : void assistant.activate().then((st) => (st === 'tts' || st === 'clips') && narrate(briefing())))} data-testid="assistant-brief">🔊 Sesli asistan: bugünüm</button>
           {vc.supported && (
             <button className={`mic ${mic ? 'on' : ''}`} onClick={() => setMic(!mic)}>{mic ? '🎙️ Dinliyor' : '🎙️ Sesli komut'}</button>
           )}

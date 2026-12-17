@@ -66,6 +66,8 @@ export class CameraPoseSource implements PoseSource {
     this.video.playsInline = true;
     this.video.muted = true;
     this.video.setAttribute('playsinline', '');
+    this.video.setAttribute('autoplay', '');
+    this.video.setAttribute('muted', '');
     this.stats = { cameraFps: 0, inferenceFps: 0, inferenceMs: 0, latencyMs: null, model: 'full', delegate: null, videoWidth: 0, videoHeight: 0, frameCallback: 'requestAnimationFrame', droppedStale: 0 };
   }
 

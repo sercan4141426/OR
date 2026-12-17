@@ -10,6 +10,7 @@ import { PainScale } from '../components/PainScale';
 import { useVoiceCommands } from '../components/useVoiceCommands';
 import { store } from '../appStore';
 import { narrate } from '../../platform/voice';
+import { VoiceAssistantControl } from '../components/VoiceAssistantControl';
 
 interface Props {
   exerciseId: ExerciseId;
@@ -30,7 +31,7 @@ export function GuidedSession(p: Props) {
   const sets = Math.max(1, p.sets ?? 1);
   const plan = useMemo(() => buildGuidedPlan(def, p.targetReps, sets), [def, p.targetReps, sets]);
   const [stage, setStage] = useState<Stage>('setup');
-  const [voice, setVoice] = useState(true);
+  const [voice] = useState(true);
   const [mic, setMic] = useState(false);
   const [painBefore, setPainBefore] = useState<number>();
   const [painAfter, setPainAfter] = useState<number>();
@@ -161,10 +162,7 @@ export function GuidedSession(p: Props) {
             <div className="kpi"><div className="v">⏱ 🔊</div><div className="l">Sesli zamanlayıcı</div></div>
           </div>
           {p.patientId && <div style={{ marginTop: 12 }}><PainScale label="Egzersiz öncesi ağrınız (0-10)" value={painBefore} onChange={setPainBefore} /></div>}
-          <label className="row" style={{ color: 'var(--text)' }}>
-            <input type="checkbox" style={{ width: 22, minHeight: 22 }} checked={voice} onChange={(e) => setVoice(e.target.checked)} />
-            Sesli asistan
-          </label>
+          <VoiceAssistantControl />
           {(def.id === 'quad_set' || def.id === 'hamstring_set') && <p className="small"><a href="#/isometric">Deneysel kamera analizi (araştırma)</a> – kasılmayı ölçtüğü doğrulanmamıştır.</p>}
           <div className="row" style={{ marginTop: 12 }}>
             <button className="ghost" onClick={p.onExit}>Geri</button>
