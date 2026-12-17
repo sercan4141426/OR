@@ -1,5 +1,12 @@
 # PROJECT_STATUS – OrthoRehab AI
 
+## v3 (17.12.2026) – `claude/v3-doctor-integration`
+- Önizleme: https://sercan4141426.github.io/OR/v3/ (varsayılan daldaki iş akışı v3 dalını /v3/ altında derler; 6 saatte bir ve varsayılan dala her gönderimde yenilenir).
+- Tamamlandı: kamera öncelikli ekran + PiP, sesli asistan (doğrulamalı etkinleştirme, Türkçe yedek ses dosyaları), iki demo doktor, hasta kaydı/onayı, sürümlü programlar ve onay akışı, haftalık hedefler ve güvenlik sınırları, programa bağlı sesli koç, hedef/gerçekleşen grafiği, mesajlaşma. Ayrıntı: RAPOR_V3.md.
+- Testler: 159 birim, 14 E2E, gerçek fotoğraf 2/2. Gerçek iPhone/Android cihaz testi yapılmadı.
+- Açık: cihazlar arası senkronizasyon (sunucu yok), gerçek cihaz testleri, daha doğal yedek ses.
+
+
 Son güncelleme: 2026-12-16 (gece oturumu, v2)
 
 ## Dallar
