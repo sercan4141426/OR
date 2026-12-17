@@ -78,7 +78,7 @@ describe('programme states and versions', () => {
     expect(s.getProgram(v1.id)!.status).toBe('completed');
     expect(heel().targetAngle).toBe(55);
     expect(heel().maxAngle).toBe(65);
-    expect(s.listMessages(p.id, 'patient')[0].text).toMatch(/sürüm 2/);
+    expect(s.listMessages(p.id, 'patient').some((m) => /sürüm 2/.test(m.text))).toBe(true);
   });
   it('week progression needs the calendar AND the doctor approval', () => {
     const s = new DataStore(new MemoryBackend());

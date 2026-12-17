@@ -3,7 +3,8 @@
 ## v3 (17.12.2026) – `claude/v3-doctor-integration`
 - Önizleme: https://sercan4141426.github.io/OR/v3/ (varsayılan daldaki iş akışı v3 dalını /v3/ altında derler; 6 saatte bir ve varsayılan dala her gönderimde yenilenir).
 - Tamamlandı: kamera öncelikli ekran + PiP, sesli asistan (doğrulamalı etkinleştirme, Türkçe yedek ses dosyaları), iki demo doktor, hasta kaydı/onayı, sürümlü programlar ve onay akışı, haftalık hedefler ve güvenlik sınırları, programa bağlı sesli koç, hedef/gerçekleşen grafiği, mesajlaşma. Ayrıntı: RAPOR_V3.md.
-- Testler: 159 birim, 14 E2E, gerçek fotoğraf 2/2. Gerçek iPhone/Android cihaz testi yapılmadı.
+- Testler: 168 birim, 14 E2E, gerçek fotoğraf 2/2. Gerçek iPhone/Android cihaz testi yapılmadı.
+- Genel ölçüm kontrolü (17.12.2026): L/R karışma kilidi, kamera hareketi yanlış alarmı, sabit ayak kontrolü, uzak taraf görünürlüğü, çizim gecikmesi ve kalibrasyon düzeltildi. Ayrıntı: RAPOR_V3.md §7.
 - Açık: cihazlar arası senkronizasyon (sunucu yok), gerçek cihaz testleri, daha doğal yedek ses.
 
 

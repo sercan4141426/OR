@@ -25,6 +25,8 @@ export type MotionState = 'still' | 'moving' | 'unknown';
 export interface LandmarkTrack {
   /** Position in torso units relative to the body root. */
   rel: [number, number];
+  /** Position in the (fixed) camera frame, image units (divide by bodyScale for torso units); used for limbs that must stay planted. */
+  abs: [number, number];
   /** Velocity (torso units / s) relative to the root. */
   vel: [number, number];
   speed: number;
@@ -54,6 +56,8 @@ export interface StabilizedFrame extends PoseFrame {
   cameraMotion: boolean;
   /** Chains whose left/right identity was corrected in this frame. */
   swapped: ('leg' | 'arm')[];
+  /** Diagnostics of the identity check (debug panel). */
+  swapInfo?: { chain: string; sep: number; moveL: number; moveR: number; straight: number; cross: number; n: number }[];
   rejections: { index: number; reason: RejectReason }[];
   processingMs: number;
 }
@@ -67,10 +71,16 @@ export interface StabilizerConfig {
   /** After a tracking loss longer than this the landmark filter restarts. */
   lostResetMs: number;
   swapCorrection: boolean;
+  /** Longest identity flip (ms) that is undone; longer ones are accepted as the model's labelling. */
+  swapHoldMs: number;
   /** Still detection */
   stillEnterSpeed: number;
   /** Frames in the window used to decide that a landmark became still. */
   stillWindow: number;
+  /** Time span (ms) the still-window must cover (frame-rate independent). */
+  stillWindowMs: number;
+  /** Time (ms) a displacement must persist to confirm motion (frame-rate independent). */
+  moveConfirmMs: number;
   /** Smallest displacement (torso units) that counts as real motion of a still landmark. */
   stillMinMove: number;
   stillExitK: number;
@@ -99,13 +109,16 @@ export const DEFAULT_STABILIZER: StabilizerConfig = {
     emaAlpha: 0.35,
     medianWindow: 5,
   },
-  minVisibility: 0.5,
+  minVisibility: 0.35,
   maxSpeed: 14,
   maxRejectFrames: 3,
   lostResetMs: 400,
   swapCorrection: true,
+  swapHoldMs: 500,
   stillEnterSpeed: 0.25,
   stillWindow: 8,
+  stillWindowMs: 250,
+  moveConfirmMs: 60,
   stillMinMove: 0.08,
   stillExitK: 4,
   leakMax: 0.25,
@@ -169,6 +182,9 @@ interface LmState {
   noiseVar: number;
   prevRel: [number, number] | null;
   window: [number, number][];
+  windowT: number[];
+  moveSince: number | null;
+  absVel: [number, number];
   leakAB: number;
   leakAA: number;
   leakBB: number;
@@ -182,26 +198,56 @@ export class PoseStabilizer {
   private st: LmState[] = [];
   private scale: number | null = null;
   private segLen = new Map<number, number>();
+  private segBad = new Map<number, number>();
   private rootPrev: [number, number] | null = null;
   private rootT = 0;
   private rootVel = 0;
+  private rootVelVec: [number, number] = [0, 0];
   private lastT: number | null = null;
   private calibrating: { until: number; samples: [number, number][][] } | null = null;
   swapCount = 0;
-  private swapRun: Record<'leg' | 'arm', number> = { leg: 0, arm: 0 };
+  private parity: Record<'leg' | 'arm', boolean> = { leg: false, arm: false };
+  private paritySince: Record<'leg' | 'arm', number> = { leg: 0, arm: 0 };
+  private prevRaw: [number, number][] | null = null;
+  /** recent identity-corrected measurements, used to vote on a detected label flip */
+  private idHist: { t: number; pts: [number, number][] }[] = [];
 
   constructor(public cfg: StabilizerConfig = DEFAULT_STABILIZER) {
     this.reset();
+  }
+
+  private flipVote(meas: [number, number][], visArr: number[], L: readonly number[], R: readonly number[], t: number): boolean {
+    const hist = this.idHist.slice(0, -1).filter((h) => t - h.t <= 1000);
+    if (hist.length < 2) return true;
+    let toggle = 0;
+    let keep = 0;
+    for (const h of hist) {
+      let sKeep = 0;
+      let sTog = 0;
+      for (let k = 1; k < L.length; k++) {
+        if (visArr[L[k]] < this.cfg.minVisibility || visArr[R[k]] < this.cfg.minVisibility) continue;
+        sKeep += dist(meas[L[k]], h.pts[L[k]]) + dist(meas[R[k]], h.pts[R[k]]);
+        sTog += dist(meas[L[k]], h.pts[R[k]]) + dist(meas[R[k]], h.pts[L[k]]);
+      }
+      if (sTog < sKeep) toggle++;
+      else keep++;
+    }
+    // true when the RAW labelling is inconsistent with recent history (i.e. parity should be on)
+    return toggle > keep;
   }
 
   reset() {
     this.st = Array.from({ length: 33 }, () => this.newState());
     this.scale = null;
     this.segLen.clear();
+    this.segBad.clear();
     this.rootPrev = null;
+    this.rootVelVec = [0, 0];
     this.lastT = null;
     this.swapCount = 0;
-    this.swapRun = { leg: 0, arm: 0 };
+    this.parity = { leg: false, arm: false };
+    this.prevRaw = null;
+    this.idHist = [];
   }
 
   setConfig(cfg: StabilizerConfig) {
@@ -229,6 +275,9 @@ export class PoseStabilizer {
       noiseVar: this.cfg.stillMinNoise ** 2,
       prevRel: null,
       window: [],
+      windowT: [],
+      moveSince: null,
+      absVel: [0, 0],
       leakAB: 0,
       leakAA: 0,
       leakBB: 0,
@@ -282,54 +331,63 @@ export class PoseStabilizer {
 
     // 2. left/right identity correction (legs, arms) by temporal consistency
     const swapped: ('leg' | 'arm')[] = [];
+    const swapInfo: NonNullable<StabilizedFrame['swapInfo']> = [];
     const meas: [number, number][] = raw.map((_, i) => U(i));
     const visArr = raw.map((_, i) => vis(i));
     if (cfg.swapCorrection) {
       for (const [L, R, name] of [[LEG_L, LEG_R, 'leg'], [ARM_L, ARM_R, 'arm']] as const) {
-        // compare the two identity hypotheses against the tracked (filtered) positions;
-        // distal points only: hips/shoulders define the side and rarely swap
+        // Identity parity from RAW-to-RAW consistency: the model flips labels when both distal
+        // limbs jump to each other's previous positions between two consecutive raw frames.
+        // Single-limb motion never looks like that. Short flips are undone; if the model keeps
+        // the new labelling longer than swapHoldMs it is trusted again (bounded error).
+        const prev = this.prevRaw;
         let straight = 0;
         let cross = 0;
         let n = 0;
-        for (let k = 1; k < L.length; k++) {
-          const pl = this.st[L[k]].pos;
-          const pr = this.st[R[k]].pos;
-          if (!pl || !pr || visArr[L[k]] < cfg.minVisibility || visArr[R[k]] < cfg.minVisibility) continue;
-          straight += dist(meas[L[k]], pl) + dist(meas[R[k]], pr);
-          cross += dist(meas[L[k]], pr) + dist(meas[R[k]], pl);
-          n++;
+        let moveL = 0;
+        let moveR = 0;
+        let sepSum = 0;
+        if (prev) {
+          for (let k = 1; k < L.length; k++) {
+            if (visArr[L[k]] < cfg.minVisibility || visArr[R[k]] < cfg.minVisibility) continue;
+            const pl = prev[L[k]];
+            const pr = prev[R[k]];
+            const dl = dist(meas[L[k]], pl);
+            const dr = dist(meas[R[k]], pr);
+            straight += dl + dr;
+            moveL += dl;
+            moveR += dr;
+            cross += dist(meas[L[k]], pr) + dist(meas[R[k]], pl);
+            sepSum += dist(pl, pr);
+            n++;
+          }
         }
-        // limbs far apart enough for identity to be meaningful
-        let sep = 0;
-        for (let k = 1; k < L.length; k++) {
-          const pl = this.st[L[k]].pos;
-          const pr = this.st[R[k]].pos;
-          if (pl && pr) sep = Math.max(sep, dist(pl, pr));
+        // mean L/R separation over the chain: knees can touch while ankles are far apart
+        const sep = n > 0 ? sepSum / n : Infinity;
+        const bothJumped = n > 0 && Math.min(moveL, moveR) / n > 0.6 * Math.max(sep, 0.05) && Math.min(moveL, moveR) > 0.5 * Math.max(moveL, moveR);
+        const flip = n >= 2 && sep > 0.08 && bothJumped && straight / n > 0.08 && cross < 0.5 * straight;
+        swapInfo.push({ chain: name, sep, moveL, moveR, straight, cross, n });
+        // A detected flip may be the END of a swap whose start was missed (limbs were close).
+        // Vote against the last ~1 s of identity-corrected history: toggle only if the toggled
+        // labelling is more consistent with it than the current one.
+        if (flip && this.flipVote(meas, visArr, L, R, frame.t) !== this.parity[name]) {
+          this.parity[name] = !this.parity[name];
+          this.paritySince[name] = frame.t;
         }
-        const wantSwap = n >= 2 && sep > 0.15 && straight / n > 0.08 && cross < 0.6 * straight;
-        if (wantSwap && this.swapRun[name] < 12) {
+        if (this.parity[name] && frame.t - this.paritySince[name] > cfg.swapHoldMs) this.parity[name] = false;
+        if (this.parity[name]) {
           for (let k = 1; k < L.length; k++) {
             [meas[L[k]], meas[R[k]]] = [meas[R[k]], meas[L[k]]];
             [visArr[L[k]], visArr[R[k]]] = [visArr[R[k]], visArr[L[k]]];
           }
           swapped.push(name);
           this.swapCount++;
-          this.swapRun[name]++;
-        } else if (wantSwap) {
-          // the model has settled on the other identity for >12 frames: accept it and restart
-          for (let k = 1; k < L.length; k++) {
-            for (const i of [L[k], R[k]]) {
-              this.st[i].fx.reset();
-              this.st[i].fy.reset();
-              this.st[i].pos = null;
-              this.st[i].shown = null;
-              this.st[i].prevRel = null;
-            }
-          }
-          this.swapRun[name] = 0;
-        } else this.swapRun[name] = 0;
+        }
       }
     }
+    this.prevRaw = raw.map((_, i) => U(i));
+    this.idHist.push({ t: frame.t, pts: meas.map((p) => [p[0], p[1]] as [number, number]) });
+    while (this.idHist.length > 45 || (this.idHist.length && frame.t - this.idHist[0].t > 1000)) this.idHist.shift();
 
     // 3-4. gating + filtering
     const rejections: { index: number; reason: RejectReason }[] = [];
@@ -380,6 +438,10 @@ export class PoseStabilizer {
       const fx = s.fx.filter(m[0], frame.t, v);
       const fy = s.fy.filter(m[1], frame.t, v);
       const fz = s.fz.filter(raw[i].z, frame.t, v);
+      if (s.pos && frame.t > s.lastT) {
+        const dts = (frame.t - s.lastT) / 1000;
+        s.absVel = [0.5 * ((fx - s.pos[0]) / dts) + 0.5 * s.absVel[0], 0.5 * ((fy - s.pos[1]) / dts) + 0.5 * s.absVel[1]];
+      } else s.absVel = [0, 0];
       s.pos = [fx, fy];
       s.lastT = frame.t;
       reliability[i] = Math.min(1, (v - cfg.minVisibility) / (0.9 - cfg.minVisibility) * 0.5 + 0.5) * (frame.t < s.reacquireUntil ? 0.6 : 1);
@@ -396,20 +458,38 @@ export class PoseStabilizer {
         root[1] += this.st[i].pos![1] / rootPts.length;
       }
       if (this.rootPrev) {
-        const sp = dist(root, this.rootPrev) / Math.max(1e-3, (frame.t - this.rootT) / 1000);
+        const dtr = Math.max(1e-3, (frame.t - this.rootT) / 1000);
+        const sp = dist(root, this.rootPrev) / dtr;
         this.rootVel = 0.6 * sp + 0.4 * this.rootVel;
+        this.rootVelVec = [0.6 * ((root[0] - this.rootPrev[0]) / dtr) + 0.4 * this.rootVelVec[0], 0.6 * ((root[1] - this.rootPrev[1]) / dtr) + 0.4 * this.rootVelVec[1]];
       }
       this.rootPrev = root;
       this.rootT = frame.t;
     }
-    const cameraMotion = this.rootVel > cfg.cameraMotionSpeed;
+    // camera motion = the whole picture moves coherently. Body movements (sit-to-stand, squat,
+    // sway) move the trunk but not the feet, so they must not be mistaken for camera motion.
+    let cameraMotion = false;
+    if (this.rootVel > cfg.cameraMotionSpeed) {
+      const feet = [LM.LEFT_ANKLE, LM.RIGHT_ANKLE, LM.LEFT_HEEL, LM.RIGHT_HEEL, LM.LEFT_FOOT_INDEX, LM.RIGHT_FOOT_INDEX].filter((i) => reliability[i] > 0 && this.st[i].pos);
+      const rv = this.rootVelVec;
+      const rn = Math.hypot(rv[0], rv[1]);
+      if (feet.length >= 2 && rn > 1e-6) {
+        const coherent = feet.filter((i) => {
+          const v = this.st[i].absVel;
+          const n = Math.hypot(v[0], v[1]);
+          const cos = (v[0] * rv[0] + v[1] * rv[1]) / Math.max(1e-6, n * rn);
+          return n > 0.6 * rn && n < 1.6 * rn && cos > 0.8;
+        });
+        cameraMotion = coherent.length >= Math.ceil(feet.length * 0.7);
+      }
+    }
 
     // 6. kinematics + still state + deadband display
     const tracks: LandmarkTrack[] = new Array(33);
     for (let i = 0; i < 33; i++) {
       const s = this.st[i];
       if (reliability[i] === 0 || !s.pos || !root) {
-        tracks[i] = { rel: [0, 0], vel: [0, 0], speed: 0, acc: 0, displacement: null, direction: 0, reliability: reliability[i], state: 'unknown', noise: Math.sqrt(s.noiseVar) };
+        tracks[i] = { rel: [0, 0], abs: [0, 0], vel: [0, 0], speed: 0, acc: 0, displacement: null, direction: 0, reliability: reliability[i], state: 'unknown', noise: Math.sqrt(s.noiseVar) };
         if (out[i] && out[i].x === 0 && out[i].y === 0 && s.pos) out[i] = this.toNorm(s.pos, S, a, out[i].z, out[i].visibility ?? 1);
         else if (out[i] && out[i].x === 0 && out[i].y === 0) out[i] = this.toNorm(meas[i], S, a, raw[i].z, visArr[i]);
         continue;
@@ -445,14 +525,18 @@ export class PoseStabilizer {
       }
       s.rawPrev = rawRel;
       s.window.push(rel);
-      if (s.window.length > cfg.stillWindow) s.window.shift();
+      s.windowT.push(frame.t);
+      while (s.window.length > 3 && frame.t - s.windowT[1] >= cfg.stillWindowMs && s.window.length > Math.min(cfg.stillWindow, 3)) {
+        s.window.shift();
+        s.windowT.shift();
+      }
 
       // still/moving state machine with hysteresis (body-size normalised thresholds)
       const noise = Math.max(Math.sqrt(s.noiseVar), cfg.stillMinNoise);
       const exitThr = Math.max(cfg.stillExitK * noise, cfg.stillMinMove);
       if (s.state !== 'still') {
         let spread = Infinity;
-        if (s.window.length >= cfg.stillWindow) {
+        if (s.window.length >= 3 && frame.t - s.windowT[0] >= cfg.stillWindowMs) {
           const mx = s.window.reduce((q, p) => q + p[0], 0) / s.window.length;
           const my = s.window.reduce((q, p) => q + p[1], 0) / s.window.length;
           spread = Math.max(...s.window.map((p) => Math.hypot(p[0] - mx, p[1] - my)));
@@ -484,9 +568,14 @@ export class PoseStabilizer {
           s.leakAB = s.leakAA = s.leakBB = 0;
         }
         s.moveCount = d > exitThr ? s.moveCount + 1 : 0;
-        if (s.moveCount >= cfg.stillConfirmFrames) {
+        if (d > exitThr) s.moveSince ??= frame.t;
+        else s.moveSince = null;
+        // confirmed by time (frame-rate independent); a very large displacement confirms at once
+        if (s.moveSince !== null && (frame.t - s.moveSince >= cfg.moveConfirmMs || d > 2.5 * exitThr || s.moveCount >= cfg.stillConfirmFrames)) {
           s.state = 'moving';
+          s.moveSince = null;
           s.window = [];
+          s.windowT = [];
         } else if (d < 0.5 * exitThr) {
           // very slow anchor follow (posture settling), never across the motion threshold
           s.anchor = [s.anchor![0] + 0.01 * (rel[0] - s.anchor![0]), s.anchor![1] + 0.01 * (rel[1] - s.anchor![1])];
@@ -510,6 +599,7 @@ export class PoseStabilizer {
       out[i] = this.toNorm(s.shown, S, a, out[i].z, out[i].visibility ?? 1);
       tracks[i] = {
         rel,
+        abs: [s.pos[0] * S, s.pos[1] * S],
         vel: s.vel,
         speed,
         acc: s.acc,
@@ -538,14 +628,18 @@ export class PoseStabilizer {
     for (const [p, q] of SEGMENTS) {
       if (reliability[p] === 0 || reliability[q] === 0) continue;
       const L = Math.hypot(out[p].x * a - out[q].x * a, out[p].y - out[q].y) / S;
-      const exp = this.segLen.get(p * 100 + q);
-      if (exp !== undefined && Math.abs(L - exp) / exp > cfg.segmentJump) {
+      const key = p * 100 + q;
+      const exp = this.segLen.get(key);
+      if (exp !== undefined && Math.abs(L - exp) / exp > cfg.segmentJump && (this.segBad.get(key) ?? 0) < 4) {
+        this.segBad.set(key, (this.segBad.get(key) ?? 0) + 1);
         reliability[p] = Math.min(reliability[p], 0.2);
         reliability[q] = Math.min(reliability[q], 0.2);
         rejections.push({ index: q, reason: 'segment_length' });
         tracks[q].reliability = 0.2;
       } else {
-        this.segLen.set(p * 100 + q, exp === undefined ? L : exp + 0.08 * (L - exp));
+        // a length that persists for several frames is real (pose/perspective change): accept it
+        this.segLen.set(key, exp === undefined || (this.segBad.get(key) ?? 0) >= 4 ? L : exp + 0.08 * (L - exp));
+        this.segBad.set(key, 0);
       }
     }
     for (const sw of swapped) for (const i of sw === 'leg' ? LEG_L : ARM_L) rejections.push({ index: i, reason: 'lr_swap' });
@@ -553,7 +647,7 @@ export class PoseStabilizer {
     // expose reliability through visibility so downstream gating stays uniform
     const landmarks = out.map((p, i) => ({ ...p, visibility: Math.min(p.visibility ?? 1, reliability[i] === 0 ? 0 : Math.max(reliability[i], cfg.minVisibility)) }));
     const processingMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
-    return { ...frame, landmarks, raw, reliability, tracks, bodyScale: S, globalSpeed: this.rootVel, cameraMotion, swapped, rejections, processingMs };
+    return { ...frame, landmarks, raw, reliability, tracks, bodyScale: S, globalSpeed: this.rootVel, cameraMotion, swapped, swapInfo, rejections, processingMs };
   }
 
   private toNorm(p: [number, number], S: number, a: number, z: number, v: number): Point3 {

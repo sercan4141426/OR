@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ExerciseEngine, type EngineFrame, type EngineSummary } from '../../core/engine/engine';
+import { ExerciseEngine, UNRELIABLE_TEXT, type EngineFrame, type EngineSummary, type UnreliableReason } from '../../core/engine/engine';
 import { FORM_MESSAGES, getExercise, viewMatches, type ExerciseId } from '../../core/exercises';
 import { VoiceCoach, type CoachUtter } from '../../core/coach';
 import type { PoseFrame, SideSetting } from '../../core/types';
@@ -18,6 +18,7 @@ import { RegionLabel } from '../components/BodyMap';
 import { VoiceAssistantControl } from '../components/VoiceAssistantControl';
 import { drawEngineFrame, landmarkBox, meanLuma } from './drawEngine';
 import { PipWindow } from './PipWindow';
+import { OverlayPredictor } from './overlayPredictor';
 import { store } from '../appStore';
 import { deg, pct, sideLabel } from '../format';
 
@@ -39,7 +40,12 @@ export interface SessionV3Props {
 }
 
 type Stage = 'setup' | 'calibration' | 'running' | 'done';
+/** Hold-still time before the baseline is taken. */
+const CALIB_STILL_MS = 1500;
 type CheckId = 'person' | 'visible' | 'distance' | 'view' | 'light' | 'start' | 'still';
+/** blocking checks first, advisory (view, light) after */
+const CHECK_ORDER: CheckId[] = ['person', 'visible', 'distance', 'start', 'view', 'light', 'still'];
+const FAR_SIDE_TEXT = 'Ölçülen bacağınız kameraya yakın tarafta olsun: kameraya diğer yanınızı dönün.';
 const CHECKS: Record<CheckId, [string, string]> = {
   person: ['👤', 'Kameranın karşısına geçin'],
   visible: ['🦵', 'Tüm bacağınız kadrajda olsun'],
@@ -65,6 +71,8 @@ interface Hud {
   reliable: boolean;
   feedback: { key: string; text: string; level: string }[];
   dev: string;
+  hint?: 'far_side' | null;
+  reason?: string | null;
 }
 
 export function SessionV3(p: SessionV3Props) {
@@ -105,11 +113,14 @@ export function SessionV3(p: SessionV3Props) {
   const stageRef = useRef<Stage>('setup');
   const pausedRef = useRef(false);
   const lumaRef = useRef(128);
-  const calib = useRef<{ okFrames: number; start: number | null; lastSpoken: number }>({ okFrames: 0, start: null, lastSpoken: 0 });
+  const calib = useRef<{ okFrames: number; start: number | null; lastSpoken: number; startAngle: number | null }>({ okFrames: 0, start: null, lastSpoken: 0, startAngle: null });
   const startedAt = useRef('');
   const startMs = useRef(0);
   const releaseWake = useRef<() => void>(() => {});
   const lastHud = useRef(0);
+  const predictor = useRef(new OverlayPredictor());
+  const farSideSpoken = useRef(-1e9);
+  const drawState = useRef<{ f: EngineFrame | null; aspect: number; mirrored: boolean; transparent: boolean }>({ f: null, aspect: 4 / 3, mirrored: false, transparent: false });
   const frameCount = useRef(0);
   const lastFrame = useRef<EngineFrame | null>(null);
 
@@ -147,6 +158,22 @@ export function SessionV3(p: SessionV3Props) {
     return () => document.removeEventListener('fullscreenchange', on);
   }, []);
 
+  // screen-rate overlay with latency compensation (camera only; measurements are untouched)
+  useEffect(() => {
+    if (stage !== 'calibration' && stage !== 'running') return;
+    let h = 0;
+    const loop = () => {
+      h = requestAnimationFrame(loop);
+      const d = drawState.current;
+      const ctx = canvasRef.current?.getContext('2d');
+      if (!ctx || !d.transparent || !d.f?.stab) return;
+      const pts = predictor.current.predict(performance.now());
+      drawEngineFrame(ctx, null, d.aspect, d.f, { mirrored: d.mirrored, chain: def.chain(side), angle: d.f.reliable ? d.f.angle : null, transparent: true, displayLandmarks: pts });
+    };
+    h = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(h);
+  }, [stage, def, side]);
+
   const setPause = (v: boolean) => {
     pausedRef.current = v;
     setPaused(v);
@@ -165,18 +192,25 @@ export function SessionV3(p: SessionV3Props) {
     lastFrame.current = f;
     const ctx = canvasRef.current?.getContext('2d');
     const aspect = image ? image.videoWidth / Math.max(1, image.videoHeight) || 4 / 3 : frame?.aspect ?? 4 / 3;
-    // camera: the live <video> is underneath, the canvas only carries the skeleton of THIS frame
+    // camera: the live <video> is underneath; the skeleton is redrawn at screen rate by the
+    // render loop below, extrapolated to "now" (display only) so it does not trail the limb
+    drawState.current = { f, aspect, mirrored: src.mirrored, transparent: !!image };
+    if (f?.stab) predictor.current.update({ t: f.t, landmarks: f.stab.landmarks, moving: f.stab.tracks.map((q) => q.state === 'moving') });
+    else predictor.current.reset();
     if (ctx) drawEngineFrame(ctx, null, aspect, f, { mirrored: src.mirrored, chain: def.chain(side), angle: f?.reliable ? f.angle : null, transparent: !!image });
     if (!f) return;
     const t = f.t;
     const coach = coachRef.current!;
+    if (f.hint === 'far_side' && t - farSideSpoken.current > 15000) {
+      farSideSpoken.current = t;
+      speak([{ text: FAR_SIDE_TEXT, clips: ['unreliable'], priority: 2, key: 'far_side' }]);
+    }
 
     if (stageRef.current === 'calibration') {
       const c = calib.current;
       const reason = f.reason;
       const stabFrame = f.stab ? { t: f.t, landmarks: f.stab.landmarks, aspect: f.stab.aspect } : null;
       const progress = f.angle === null ? 1 : (f.angle - def.restAngle) / (p.targetAngle - def.restAngle);
-      const chainMoving = f.stab ? def.chain(side).some((i) => f.stab!.tracks[i]?.state === 'moving') : true;
       const now: Record<CheckId, boolean> = {
         person: reason !== 'no_person',
         visible: reason !== 'no_person' && reason !== 'body_not_visible',
@@ -186,22 +220,29 @@ export function SessionV3(p: SessionV3Props) {
         start: f.angle !== null && progress < 0.25,
         still: false,
       };
-      const pre = (Object.keys(now) as CheckId[]).filter((k) => k !== 'still').every((k) => now[k]);
+      // view and light are advisory: a slightly rotated or dim scene can still be measured, and
+      // blocking on them left patients stuck in calibration. Only what the measurement needs blocks.
+      const pre = now.person && now.visible && now.distance && now.start;
       c.okFrames = pre ? c.okFrames + 1 : 0;
-      if (pre && c.okFrames > 15 && c.start === null) {
+      if (pre && c.okFrames > 8 && c.start === null) {
         c.start = t;
-        eng.calibrate(t, 2000);
+        c.startAngle = f.angle;
+        eng.calibrate(t, CALIB_STILL_MS);
       }
-      if (c.start !== null && (!pre || chainMoving)) c.start = null;
-      now.still = c.start !== null && t - c.start >= 2000;
+      // "still" = the measured angle stays within a few degrees (robust to landmark jitter,
+      // unlike per-landmark motion states, which flicker on noisy low-end phone estimates)
+      if (c.start !== null && (!pre || (f.angle !== null && c.startAngle !== null && Math.abs(f.angle - c.startAngle) > 10))) {
+        c.start = null;
+        c.startAngle = null;
+      }
+      now.still = c.start !== null && t - c.start >= CALIB_STILL_MS;
       if (frameCount.current % 4 === 0) {
         setChecks(now);
-        if (isDev()) {
-          const st = src instanceof CameraPoseSource ? src.stats : null;
-          setHud((h) => ({ ...h, dev: st ? `${st.inferenceFps} fps · ${st.inferenceMs} ms · ${st.model}/${st.delegate}` : 'sentetik' }));
-        }
+        const st = src instanceof CameraPoseSource ? src.stats : null;
+        // show the live angle during calibration too, so the patient sees that measuring works
+        setHud((h) => ({ ...h, angle: f.reliable ? f.angle : null, reliable: f.reliable, hint: f.hint ?? null, reason: f.reason, dev: isDev() ? (st ? `${st.inferenceFps} fps · ${st.inferenceMs} ms · ${st.model}/${st.delegate}` : 'sentetik') + (f.reason ? ` · ${f.reason}` : '') : '' }));
       }
-      const failing = (Object.keys(now) as CheckId[]).find((k) => !now[k]);
+      const failing = CHECK_ORDER.find((k) => !now[k]);
       if (failing && failing !== 'still' && t - c.lastSpoken > 7000) {
         c.lastSpoken = t;
         const text = failing === 'view' ? (def.view === 'front' ? 'Kameraya yüzünüzü dönün.' : 'Kameraya yan dönün.') : failing === 'start' ? eng.spec.cues.start : `${CHECKS[failing][1]}.`;
@@ -241,6 +282,8 @@ export function SessionV3(p: SessionV3Props) {
         faulty: f.faultyReps,
         reliable: f.reliable,
         feedback: fb.slice(0, 2),
+        hint: f.hint ?? null,
+        reason: f.reason,
         dev: isDev() ? (st ? `${st.inferenceFps} fps · ${st.inferenceMs} ms · ${st.model}/${st.delegate}` : 'sentetik') + ` · ${f.stateLabel} · güv %${Math.round(f.confidence * 100)}` : '',
       });
       setElapsed(Math.round((Date.now() - startMs.current) / 1000));
@@ -272,7 +315,7 @@ export function SessionV3(p: SessionV3Props) {
       stableSide: eng.spec.stableLandmarks(side).length && def.sideMode !== 'bilateral' ? (side === 'left' ? 'right' : 'left') : null,
       armExercise: arm,
     });
-    calib.current = { okFrames: 0, start: null, lastSpoken: 0 };
+    calib.current = { okFrames: 0, start: null, lastSpoken: 0, startAngle: null };
     frameCount.current = 0;
     const comp: Compensation | undefined = faults ? { trunkLateral: 22, shoulderHike: 0.09, elbowBend: 55, upperArmSwing: 55, asymmetry: 25, trunkForward: 60, kneeLag: 25, contraKnee: 45 } : undefined;
     const portrait = window.innerHeight > window.innerWidth;
@@ -425,7 +468,7 @@ export function SessionV3(p: SessionV3Props) {
     const running = stage === 'running';
     const done = hud.correct + hud.faulty;
     const setNo = Math.min(sets, Math.floor(done / p.targetReps) + 1);
-    const firstFail = (Object.keys(CHECKS) as CheckId[]).find((k) => !checks[k]);
+    const firstFail = CHECK_ORDER.find((k) => !checks[k]);
     return (
       <div className="s3" ref={rootRef} data-testid={running ? 'session-running' : 'session-calibration'}>
         <div className="s3-top">
@@ -457,7 +500,8 @@ export function SessionV3(p: SessionV3Props) {
               {hud.feedback.map((m) => <div key={m.key} className={m.level === 'safety' ? 'safety' : m.level === 'reliability' ? '' : 'warn'}>{m.text}</div>)}
             </div>
           )}
-          {running && !hud.reliable && hud.feedback.length === 0 && <div className="s3-feedback"><div>Ölçüm güvenilir değil</div></div>}
+          {running && !hud.reliable && hud.feedback.length === 0 && <div className="s3-feedback"><div>{hud.reason ? UNRELIABLE_TEXT[hud.reason as UnreliableReason] : 'Ölçüm güvenilir değil'}</div></div>}
+          {hud.hint === 'far_side' && <div className="s3-feedback" data-testid="far-side-hint" style={{ top: running ? undefined : '3.2rem' }}><div className="warn">{FAR_SIDE_TEXT}</div></div>}
           {toast && <div className="s3-toast">{toast}</div>}
           {hud.dev && <div className="s3-dev" data-testid="dev-stats">{hud.dev}</div>}
           {paused && !safetyStop && <div className="s2-center"><div className="hud-box" style={{ fontSize: '1.2rem' }}>⏸ Duraklatıldı</div></div>}

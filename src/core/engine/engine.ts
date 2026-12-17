@@ -15,7 +15,7 @@ import { FORM_MESSAGES, getExercise, type ExerciseDef, type FormIssueId } from '
 import { PoseStabilizer, DEFAULT_STABILIZER, type StabilizedFrame, type StabilizerConfig } from '../tracking/stabilizer';
 import { specFor, type EvaluationSpec } from './specs';
 import { FeedbackScheduler, type FeedbackMessage } from './feedback';
-import { LM } from '../landmarks';
+import { LM, idx } from '../landmarks';
 
 export type EngineState =
   | 'preparing'
@@ -56,6 +56,8 @@ export const UNRELIABLE_TEXT: Record<UnreliableReason, string> = {
 
 /** Displacement (torso lengths) of a limb that should stay still before it counts as moved. */
 export const STABLE_LIMIT = 0.12;
+/** Fraction of the active limb's displacement tolerated on the stable limb (pose-model leakage). */
+export const LEAK_TOLERANCE = 0.2;
 
 /** Structured coaching events consumed by the voice coach (the engine itself never speaks). */
 export type Cue =
@@ -87,6 +89,11 @@ export interface EngineFrame {
   stateLabel: string;
   reliable: boolean;
   reason: UnreliableReason | null;
+  /**
+   * Set-up hint: 'far_side' = side view with the measured leg on the far side of the camera
+   * (model visibility of that leg is clearly lower than of the other leg).
+   */
+  hint?: 'far_side' | null;
   /** 0..1 confidence of the current measurement (chain reliability). */
   confidence: number;
   angle: number | null;
@@ -163,6 +170,19 @@ export class ExerciseEngine {
   }
 
   /** Process a frame; pass null when no person was detected. */
+  private farSideFrames = 0;
+  /** Detects a side view where the measured limb is turned away from the camera (debounced). */
+  private sideHint(stab: StabilizedFrame): 'far_side' | null {
+    if (this.def.view !== 'side' || this.def.sideMode === 'bilateral') return null;
+    const vis = (i: number) => stab.raw[i]?.visibility ?? 0;
+    const mine = this.def.chain(this.side).filter((i) => i !== LM.LEFT_HIP && i !== LM.RIGHT_HIP);
+    const other = mine.map((i) => (i % 2 === 1 ? i + 1 : i - 1));
+    const a = mine.reduce((q, i) => q + vis(i), 0) / mine.length;
+    const b = other.reduce((q, i) => q + vis(i), 0) / other.length;
+    this.farSideFrames = b > 0.75 && a < b - 0.2 ? Math.min(60, this.farSideFrames + 1) : Math.max(0, this.farSideFrames - 2);
+    return this.farSideFrames >= 30 ? 'far_side' : null;
+  }
+
   process(input: PoseFrame | null): EngineFrame {
     const t = input?.t ?? 0;
     this.frames++;
@@ -186,7 +206,7 @@ export class ExerciseEngine {
     else if (stab.cameraMotion) reason = 'camera_motion';
     else if (chain.some((i) => rel(i) < 0.25)) reason = 'segment_glitch';
     const size = bodyHeight(stab);
-    if (!reason && size !== null && size < 0.25) reason = 'too_far';
+    if (!reason && size !== null && size < 0.2) reason = 'too_far';
     if (!reason && nearEdge(stab, required)) reason = 'too_close';
 
     let measured: number | null = null;
@@ -260,15 +280,24 @@ export class ExerciseEngine {
     const stablePts = this.spec.stableLandmarks(this.side).filter((i) => rel(i) > 0);
     let stableStill: boolean | null = null;
     if (this.stabilizer && stablePts.length) {
+      // the moving leg's ankle: pose models leak part of its motion into the other leg's estimate
+      const act = idx(this.side, 'ankle');
+      const actTracked = !stablePts.includes(act) && rel(act) > 0;
       if (analysis.phase === 'rest' || !this.stableRef) {
-        this.stableRef = new Map(stablePts.map((i) => [i, [...stab.tracks[i].rel] as [number, number]]));
+        this.stableRef = new Map([...stablePts, ...(actTracked ? [act] : [])].map((i) => [i, [...stab.tracks[i].abs] as [number, number]]));
       }
-      const moved = stablePts.filter((i) => {
+      const sc = stab.bodyScale || 1;
+      const disp = (i: number) => {
         const ref = this.stableRef!.get(i);
-        if (!ref) return false;
+        if (!ref) return 0;
         const tr = stab.tracks[i];
-        return Math.hypot(tr.rel[0] - ref[0], tr.rel[1] - ref[1]) > STABLE_LIMIT;
-      });
+        return Math.hypot(tr.abs[0] - ref[0], tr.abs[1] - ref[1]) / sc;
+      };
+      // camera frame (camera is fixed; camera motion makes the frame unreliable anyway): a planted
+      // foot must not move in the image, even when the pelvis moves (squat, sit-to-stand).
+      // Tolerance grows with the active limb's travel to absorb model leakage (not real motion).
+      const allowed = STABLE_LIMIT + (actTracked ? LEAK_TOLERANCE * disp(act) : 0);
+      const moved = stablePts.filter((i) => disp(i) > allowed);
       stableStill = moved.length === 0;
       this.stableMoveCount = moved.length ? this.stableMoveCount + 1 : 0;
       if (this.stableMoveCount >= 4 && analysis.phase !== 'rest') {
@@ -375,6 +404,7 @@ export class ExerciseEngine {
       stateLabel: STATE_LABELS[state],
       reliable: state !== 'unreliable',
       reason,
+      hint: stab ? this.sideHint(stab) : null,
       confidence,
       angle,
       correctReps: this.correct,
@@ -412,7 +442,7 @@ function rawAsStabilized(f: PoseFrame): StabilizedFrame {
     ...f,
     raw: f.landmarks,
     reliability,
-    tracks: f.landmarks.map(() => ({ rel: [0, 0], vel: [0, 0], speed: 0, acc: 0, displacement: null, direction: 0, reliability: 1, state: 'unknown', noise: 0 })),
+    tracks: f.landmarks.map(() => ({ rel: [0, 0], abs: [0, 0], vel: [0, 0], speed: 0, acc: 0, displacement: null, direction: 0, reliability: 1, state: 'unknown', noise: 0 })),
     bodyScale: 0,
     globalSpeed: 0,
     cameraMotion: false,

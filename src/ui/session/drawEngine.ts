@@ -1,5 +1,6 @@
 import type { EngineFrame, LimbMark } from '../../core/engine/engine';
 import { POSE_CONNECTIONS } from '../../core/landmarks';
+import type { Point3 } from '../../core/types';
 
 export const MARK_COLORS: Record<LimbMark, string> = {
   ok: '#22c55e',
@@ -20,7 +21,8 @@ export interface DrawOpts {
   angle: number | null;
   /** Overlay mode: keep the canvas transparent (the live <video> is shown underneath). */
   transparent?: boolean;
-  /** Source image aspect (needed when no image is drawn). */
+  /** Display-only latency-compensated landmarks (see overlayPredictor); measurements are unaffected. */
+  displayLandmarks?: Point3[] | null;
 }
 
 /**
@@ -50,7 +52,7 @@ export function drawEngineFrame(ctx: CanvasRenderingContext2D, image: CanvasImag
   }
   ctx.restore();
   if (!f?.stab) return;
-  const L = o.showRaw ? f.stab.raw : f.stab.landmarks;
+  const L = o.showRaw ? f.stab.raw : o.displayLandmarks ?? f.stab.landmarks;
   const px = (i: number, src = L) => {
     const p = src[i];
     const x = o.mirrored ? 1 - p.x : p.x;

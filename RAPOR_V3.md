@@ -85,6 +85,27 @@ Korunan sürümler: canlı demo https://sercan4141426.github.io/OR/ (değişmedi
 - **Program düzenleyicisi:** Mobilde kullanılabilir ama yoğun. Hafta kopyalama ve şablon kaydetme yok.
 - **Kişiselleştirilmiş otomatik program:** bilinçli olarak yok. Yapay zekâ önerisi üretilmiyor.
 
+## 7. Genel kontrol: "net ölçmüyor, noktalar gecikmeli oynuyor, fleksiyonu ölçmedi" (17.12.2026)
+
+Gerçek cihazda bildirilen sorunlar sentetik verilerle (bilinen doğru açılar, MediaPipe Full/Lite gürültü modelleri, 30/15/10 fps) yeniden üretildi. Bulunan kök nedenler ve düzeltmeler:
+
+| # | Kök neden | Belirti | Düzeltme | Ölçüm (önce → sonra) |
+|---|---|---|---|---|
+| 1 | Sol/sağ kimlik düzeltmesi, iki bacak üst üste geldikten sonra **hareket eden bacağı diğer bacağa atayıp kilitleyebiliyordu** | Bacak 90°'ye giderken ekranda diz ~5°'de takılı; fleksiyon ölçülmüyor | Ham kareden ham kareye "iki bacak birbirinin yerine sıçradı mı" modeli; L/R ayrımı en yakın eklem yerine **ortalama** ayrımla; algılanan her çevirme son 1 sn'lik geçmişle oylanıyor (başlangıcı kaçırılmış bir karışmanın bitişi ters yöne kilitlemiyor) | 10 fps diz açısı RMSE 20,9° → 4,1°; bacak karışması (TEST 14) ham 15 kare → 0 kare |
+| 2 | "Kamera hareketi" algısı, kalça hareketini kamera sallanması sanıyordu | Otur-kalk'ta karelerin %38'i "ölçüm güvenilir değil" | Kamera hareketi ancak ayaklar da kökle aynı yönde ve hızda kayıyorsa kabul ediliyor | %38 → %0–3 |
+| 3 | Durağanlık/hareket onayı kare sayısına bağlıydı | Telefonda düşük fps'de (10–15) hareket geç onaylanıyor, noktalar donup sonra sıçrıyor | Zamana bağlı pencereler (250 ms durağanlık, 60 ms hareket onayı) | 10/15 fps'de gecikme 0 ms (sentetik) |
+| 4 | Segment uzunluğu tutarsızlığı bir kez işaretlenince kalıcı kalabiliyordu | Uzun süre "ölçüm güvenilir değil" | 4 kare süren yeni uzunluk gerçek kabul ediliyor | – |
+| 5 | Sabit ayak kontrolü **kalça merkezine göre** yapılıyordu | Squat ve otur-kalk'ta her tekrar "Hatalı tekrar: sabit bacak hareket etti" | Yerdeki ayak **kamera karesinde** (sabit kamera) değerlendiriliyor; hareketli bacağın yer değiştirmesinin %20'si model sızıntısı toleransı | Squat/otur-kalk hatalı tekrar 32/32 → 0–2/32; Lite gürültüde düz bacak kaldırma 18–21/32 → 1/32 |
+| 6 | Sentetik üretici squat/otur-kalk'ta ayakları kaydırıyordu (test verisi gerçekçi değildi) | Yukarıdaki hatayı gizliyordu | Ayakta yapılan hareketlerde basan ayak yere sabitlendi | – |
+| 7 | Uzak taraftaki bacağın model görünürlük puanı 0,5 altına düşünce ölçüm tamamen reddediliyordu | "Tam görünmeme rağmen ölçmedi" | Görünürlük eşiği 0,5 → 0,35 (düşük güvenle ölçüm); ölçülen bacak kameraya uzak taraftaysa ekranda ve sesli **"Ölçülen bacağınız kameraya yakın tarafta olsun"** uyarısı | – |
+| 8 | İskelet, videonun ~inference süresi kadar gerisinde çiziliyor ve telefonda saniyede 10–20 kez yenileniyordu | "Hareketten sonra gecikmeyle oynuyor" | İskelet ekran tazeleme hızında yeniden çiziliyor; hareket eden noktalar son hızlarıyla "şu ana" (en çok 120 ms) taşınıyor. **Yalnızca çizim**: açı, tekrar ve güvenlik sınırları ölçülen noktalardan hesaplanıyor | Gerçek cihazda doğrulanmadı |
+| 9 | Kalibrasyon ışık ve görüş açısında da bekliyordu; "sabit dur" kontrolü gürültülü hareket durumuna bağlıydı | Kalibrasyonda takılma, açı gösterilmemesi | Işık/açı yalnızca uyarı; sabitlik açının ±10° içinde kalmasıyla (1,5 sn); kalibrasyonda da canlı açı gösteriliyor; ölçüm güvenilmezse genel mesaj yerine nedeni yazılıyor | – |
+| 10 | "Çok uzak" eşiği gövde yüksekliğinin %25'iydi | Yatay telefonda uzak duran hastada ölçüm yok | %20 | – |
+
+Ek araçlar: `scripts/lag-check.ts` (gecikme/RMSE/ölçülebilirlik), `scripts/rep-sweep.ts` (tohum × gürültü × fps tekrar taraması). Yeni testler: `tests/unit/realdevice.test.ts` (9 test). Toplam 168 birim testi geçiyor.
+
+**Gerçek cihazda doğrulanmadı:** Bu düzeltmeler sentetik veriyle ölçüldü. Gerçek telefonda gecikme telafisinin görsel etkisi, uzak taraf uyarısının eşiği ve düşük ışıkta davranış henüz denenmedi. Test için `?debug=1` ile açıldığında üst köşede fps, inference süresi, model ve güvenilmezlik nedeni görünür; bunların ekran görüntüsü sorunun kaynağını hızla gösterir.
+
 ## 6. Bağlantılar
 - v3 önizleme: https://sercan4141426.github.io/OR/v3/
 - v2 önizleme: https://sercan4141426.github.io/OR/v2/

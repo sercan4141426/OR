@@ -330,6 +330,8 @@ export interface SequenceOptions {
   cameraShake?: number;
   /** Mirror the image horizontally (as an unprocessed selfie stream would be). */
   mirrored?: boolean;
+  /** Side view: which side of the patient the camera is on (default: the measured side). */
+  cameraSide?: Side;
   /** Frames during which the given landmark indices are invisible (e.g. leaving the frame). */
   occlusion?: { from: number; to: number; indices: number[] };
   compensation?: Compensation;
@@ -517,6 +519,51 @@ const NEUTRAL_FOOT_Y = (() => {
   return Math.max(w[LM.LEFT_HEEL][1], w[LM.LEFT_FOOT_INDEX][1], w[LM.LEFT_ANKLE][1]);
 })();
 
+const NEUTRAL_TOE = (() => {
+  const w = buildWorldPose(neutralPose());
+  return { L: [w[LM.LEFT_FOOT_INDEX][0], w[LM.LEFT_FOOT_INDEX][2]], R: [w[LM.RIGHT_FOOT_INDEX][0], w[LM.RIGHT_FOOT_INDEX][2]] };
+})();
+
+/**
+ * Standing exercises: translate the whole body horizontally so the planted foot (or both feet)
+ * stays where it was in neutral stance, as on a real floor. Without this the hip-rooted
+ * kinematic chain slides the feet during squats / sit-to-stand, which no real patient does.
+ */
+function plantFeet(world: Vec3[], pose: BodyPose, stance: ('L' | 'R')[]) {
+  if (pose.seated || pose.supine || !stance.length) return;
+  let dx = 0;
+  let dz = 0;
+  for (const side of stance) {
+    const i = side === 'L' ? LM.LEFT_FOOT_INDEX : LM.RIGHT_FOOT_INDEX;
+    dx += NEUTRAL_TOE[side][0] - world[i][0];
+    dz += NEUTRAL_TOE[side][1] - world[i][2];
+  }
+  dx /= stance.length;
+  dz /= stance.length;
+  for (const w of world) {
+    w[0] += dx;
+    w[2] += dz;
+  }
+}
+
+/** Which foot stays on the floor during a standing exercise. */
+function stanceFeet(ex: ExerciseId, side: Side): ('L' | 'R')[] {
+  const S = side === 'left' ? 'L' : 'R';
+  const O = side === 'left' ? 'R' : 'L';
+  switch (ex) {
+    case 'mini_squat':
+    case 'sit_to_stand':
+    case 'heel_raise':
+    case 'wall_sit':
+    case 'step_up':
+      return ['L', 'R'];
+    case 'single_leg_balance':
+      return [S];
+    default:
+      return [O];
+  }
+}
+
 export function generateSequence(o: SequenceOptions): SyntheticSequence {
   const def = getExercise(o.exerciseId);
   const side = o.side ?? 'left';
@@ -530,7 +577,7 @@ export function generateSequence(o: SequenceOptions): SyntheticSequence {
   const noise = o.noise ?? 0;
   const comp = o.compensation ?? {};
   const r = rng(o.seed ?? 42);
-  const cam: CameraSetup = { view: def.view, cameraSide: side, aspect: o.aspect ?? 4 / 3, pxPerMeter: o.pxPerMeter };
+  const cam: CameraSetup = { view: def.view, cameraSide: o.cameraSide ?? side, aspect: o.aspect ?? 4 / 3, pxPerMeter: o.pxPerMeter };
   const t0 = o.startT ?? 0;
 
   const commanded: number[] = [];
@@ -568,9 +615,11 @@ export function generateSequence(o: SequenceOptions): SyntheticSequence {
   const cleanList: Pose[] = [];
   const ar = Array.from({ length: LANDMARK_COUNT }, () => [0, 0]);
   let restProjection: Pose | null = null;
+  const stance = stanceFeet(o.exerciseId, side);
   schedule.forEach((s, i) => {
     const body = poseFor(o.exerciseId, side, s.a, s.k, comp);
     const world = buildWorldPose(body);
+    plantFeet(world, body, stance);
     const drop = groundDrop(world, body, NEUTRAL_FOOT_Y);
     const clean = projectPose(world, cam, drop);
     const t = t0 + (i * 1000) / fps;
