@@ -14,6 +14,17 @@ function backend() {
 
 export const store = new DataStore(backend());
 
+// v3 migration: older records belong to the first demo doctor and were implicitly approved
+store.batch(() => {
+  for (const p of store.listPatients()) {
+    if (!p.doctorId) store.updatePatient(p.id, { doctorId: 'dr-sercan', status: p.status ?? 'approved', surgeryType: p.surgeryType ?? (p.acl ? 'acl' : undefined) });
+  }
+});
+
+export function currentDoctorId(): string | undefined {
+  return getUiSession().doctorId;
+}
+
 /** Re-renders the component whenever the data store changes. */
 export function useStoreData() {
   return useSyncExternalStore(
@@ -26,6 +37,7 @@ const SESSION_KEY = 'orthorehab.session';
 export interface UiSession {
   patientId?: string;
   doctor?: boolean;
+  doctorId?: string;
 }
 export function getUiSession(): UiSession {
   try {

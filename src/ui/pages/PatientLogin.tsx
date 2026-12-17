@@ -37,6 +37,11 @@ export function PatientLogin() {
           <button className="primary big" onClick={() => go(`patient/${lastPatient.id}`)} data-testid="continue-patient">Devam et</button>
         </div>
       )}
+      <div className="card">
+        <h2>İlk kez mi kullanıyorsunuz?</h2>
+        <p className="muted small">Kaydolun ve sizi takip eden doktorunuzu seçin. Doktorunuz onayladıktan sonra kişisel programınız başlar.</p>
+        <button className="primary big" onClick={() => go('patient/register')} data-testid="patient-register">Yeni hasta kaydı</button>
+      </div>
       <form className="card" onSubmit={submit}>
         <h2>Hasta girişi</h2>
         <p className="muted">Doktorunuzun size verdiği 6 haneli erişim kodunu girin ya da doktorunuzun gönderdiği program bağlantısını bu cihazda açın.</p>
@@ -49,7 +54,7 @@ export function PatientLogin() {
       </form>
       <div className="card">
         <h3>Denemek mi istiyorsunuz?</h3>
-        <p className="muted small">Örnek bir diz protezi hastası ve 2 haftalık sentetik egzersiz geçmişi oluşturulur.</p>
+        <p className="muted small">Kurgusal bir demo hasta ve sentetik egzersiz geçmişi oluşturulur.</p>
         <button onClick={demo} data-testid="demo-patient">Demo hasta ile dene</button>
       </div>
     </div>

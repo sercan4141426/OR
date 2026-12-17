@@ -194,7 +194,13 @@ export function SessionV3(p: SessionV3Props) {
       }
       if (c.start !== null && (!pre || chainMoving)) c.start = null;
       now.still = c.start !== null && t - c.start >= 2000;
-      if (frameCount.current % 4 === 0) setChecks(now);
+      if (frameCount.current % 4 === 0) {
+        setChecks(now);
+        if (isDev()) {
+          const st = src instanceof CameraPoseSource ? src.stats : null;
+          setHud((h) => ({ ...h, dev: st ? `${st.inferenceFps} fps · ${st.inferenceMs} ms · ${st.model}/${st.delegate}` : 'sentetik' }));
+        }
+      }
       const failing = (Object.keys(now) as CheckId[]).find((k) => !now[k]);
       if (failing && failing !== 'still' && t - c.lastSpoken > 7000) {
         c.lastSpoken = t;

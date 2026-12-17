@@ -76,7 +76,7 @@ for (const side of ['left', 'right']) {
   await page.getByTestId('start-session').click();
   // the photo is static with arms already raised: skip the start-position calibration
   await page.getByTestId('calibration-panel').waitFor({ timeout: 60000 });
-  await page.getByRole('button', { name: 'Kalibrasyonu atla' }).click();
+  await page.getByRole('button', { name: 'Atla' }).click();
   await page.waitForFunction(() => /\d+°/.test(document.querySelector('[data-testid=angle]')?.textContent ?? ''), null, { timeout: 60000 });
   await page.waitForTimeout(2500);
   const samples = [];

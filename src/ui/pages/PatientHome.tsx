@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getExercise } from '../../core/exercises';
 import { ACL_REGIONS, type RegionId } from '../../core/regions';
 import { rememberPatient, store, useStoreData } from '../appStore';
@@ -15,6 +15,11 @@ import { ExerciseCard } from '../components/ExerciseCard';
 import { AclHeader, Milestones, PhaseGoals } from '../components/AclPanels';
 import { useVoiceCommands } from '../components/useVoiceCommands';
 import { assistant } from '../../platform/assistant';
+import { syncAssignments } from '../../data/programs';
+import { ProgramWeekCard, PatientMessages } from '../components/ProgramCards';
+import { getDoctor } from '../../data/doctors';
+import { DoctorCard } from '../components/DoctorAvatar';
+import { VoiceAssistantControl } from '../components/VoiceAssistantControl';
 import { DoctorInstructions, RehabCalendar, Reminders, WeeklyProgress } from '../components/PatientCards';
 
 export function PatientHome({ patientId }: { patientId: string }) {
@@ -49,12 +54,35 @@ export function PatientHome({ patientId }: { patientId: string }) {
     else if (cmd === 'help') speak(COMMAND_HELP, { interrupt: true, dedupeMs: 0 });
   };
   const vc = useVoiceCommands(mic, onCommand);
+  useEffect(() => {
+    if (patient) syncAssignments(store, patient.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patientId]);
 
   if (!patient) {
     return (
       <div className="card">
         <p>Hasta bulunamadı.</p>
         <button onClick={() => go('patient')}>Geri</button>
+      </div>
+    );
+  }
+  const doctor = getDoctor(patient.doctorId);
+  if (patient.status === 'pending' || patient.status === 'rejected') {
+    return (
+      <div className="stack" data-testid={`patient-${patient.status}`}>
+        <div className="card">
+          <p className="muted small" style={{ margin: 0 }}>Merhaba,</p>
+          <h1>{patient.name}</h1>
+          {patient.status === 'pending' ? (
+            <p className="notice">⏳ Takip talebiniz doktorunuza iletildi. Doktorunuz onayladıktan sonra kişisel rehabilitasyon programınız burada başlayacak.</p>
+          ) : (
+            <p className="notice warn">Takip talebiniz kabul edilmedi. Lütfen kliniğinizle iletişime geçin.</p>
+          )}
+        </div>
+        {doctor && <DoctorCard d={doctor} />}
+        <PatientMessages patient={patient} />
+        <button className="ghost" onClick={() => { rememberPatient(null); go(''); }}>Çıkış</button>
       </div>
     );
   }
@@ -97,6 +125,10 @@ export function PatientHome({ patientId }: { patientId: string }) {
         {mic && <p className="small muted" style={{ marginTop: 6 }}>“Başla” deyin: sıradaki egzersiz açılır. {COMMAND_HELP}</p>}
       </div>
 
+      <PatientMessages patient={patient} />
+      <ProgramWeekCard patient={patient} />
+      {assignments.length === 0 && (patient.surgeryType ?? '') !== 'acl' && !patient.acl && <div className="card"><p>Doktorunuz takibinizi onayladı. Kişisel programınız hazırlandığında burada görünecek.</p></div>}
+      <div className="card"><VoiceAssistantControl compact /></div>
       {lastPain !== undefined && lastPain >= 6 && (
         <div className="notice warn" role="alert">Son kaydedilen ağrınız {lastPain}/10. Ağrınız yüksekse egzersize ara verin ve doktorunuza haber verin.</div>
       )}

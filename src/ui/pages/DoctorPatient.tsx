@@ -5,9 +5,14 @@ import { REGIONS } from '../../core/regions';
 import { aclStatus, applyAclProgram } from '../../data/aclProgram';
 import { AclHeader, Milestones, PhaseGoals, Precautions } from '../components/AclPanels';
 import { RegionLabel } from '../components/BodyMap';
+import { ProgramEditor } from '../components/ProgramEditor';
+import { DoctorMessages } from '../components/DoctorMessages';
+import { TargetVsActualChart } from '../components/TargetVsActualChart';
+import { metricLabel, targetVsActual, weeklyRows } from '../../data/compare';
+import { activeProgram } from '../../data/programs';
 import type { SideSetting } from '../../core/types';
 import type { Assignment, SessionRecord } from '../../data/models';
-import { store, useStoreData } from '../appStore';
+import { currentDoctorId, store, useStoreData } from '../appStore';
 import { go } from '../router';
 import { adherence, painTrend, romTrend, sessionsToCsv } from '../../data/analytics';
 import { programLink } from '../../data/transfer';
@@ -15,18 +20,20 @@ import { shareLink, shareOrDownload } from '../../platform';
 import { deg, fmtDate, fmtDay, pct, qualityBadge, sideLabel } from '../format';
 import { LineChart } from '../components/LineChart';
 
-type Tab = 'protocol' | 'program' | 'progress' | 'sessions' | 'info';
+type Tab = 'rehab' | 'compare' | 'messages' | 'protocol' | 'program' | 'progress' | 'sessions' | 'info';
 
 export function DoctorPatient({ patientId }: { patientId: string }) {
   useStoreData();
-  const [tab, setTab] = useState<Tab>(() => (store.getPatient(patientId)?.acl ? 'protocol' : 'program'));
+  const [tab, setTab] = useState<Tab>('rehab');
   const [applied, setApplied] = useState('');
   const [editing, setEditing] = useState<Assignment | 'new' | null>(null);
   const [linkMsg, setLinkMsg] = useState('');
   const [link, setLink] = useState('');
   const [openSession, setOpenSession] = useState<string | null>(null);
-  const patient = store.getPatient(patientId);
-  if (!patient) return <div className="card"><p>Hasta bulunamadı.</p><button onClick={() => go('doctor')}>Geri</button></div>;
+  const found = store.getPatient(patientId);
+  // isolation: a doctor only sees their own patients
+  const patient = found && found.doctorId === currentDoctorId() ? found : undefined;
+  if (!patient) return <div className="card" data-testid="not-your-patient"><p>Hasta bulunamadı veya bu hasta size kayıtlı değil.</p><button onClick={() => go('doctor')}>Geri</button></div>;
   const assignments = store.listAssignments(patientId);
   const sessions = store.listSessions(patientId);
   const adh = adherence(sessions, assignments);
@@ -68,13 +75,46 @@ export function DoctorPatient({ patientId }: { patientId: string }) {
       </div>
 
       <div className="tabs">
-        {((patient.acl ? ['protocol'] : []).concat(['program', 'progress', 'sessions', 'info']) as Tab[]).map((t) => (
-          <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
-            {{ protocol: 'ÖÇB Protokolü', program: 'Program', progress: 'İlerleme', sessions: 'Seanslar', info: 'Bilgiler' }[t]}
+        {((['rehab', 'compare', 'messages'] as Tab[]).concat(patient.acl ? ['protocol'] : []).concat(['program', 'progress', 'sessions', 'info']) as Tab[]).map((t) => (
+          <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)} data-testid={`ptab-${t}`}>
+            {{ rehab: 'Rehabilitasyon programı', compare: 'Hedef / gerçekleşen', messages: 'Mesajlar', protocol: 'ÖÇB şablonu', program: 'Egzersiz listesi', progress: 'İlerleme', sessions: 'Seanslar', info: 'Bilgiler' }[t]}
           </button>
         ))}
       </div>
 
+      {tab === 'rehab' && <ProgramEditor patient={patient} doctorId={currentDoctorId()!} />}
+      {tab === 'messages' && <DoctorMessages patient={patient} doctorId={currentDoctorId()!} />}
+      {tab === 'compare' && (
+        <>
+          <div className="card">
+            <TargetVsActualChart title={`${metricLabel(patient)} – doktor hedefi ve ölçülen`} points={targetVsActual(patient, activeProgram(store, patientId) ?? store.listPrograms(patientId)[0], sessions)} />
+          </div>
+          <div className="card table-wrap">
+            <h3>Haftalık karşılaştırma</h3>
+            <table data-testid="weekly-table">
+              <thead><tr><th>Hafta</th><th>Hedef</th><th>Ölçülen en iyi</th><th>Hedefe ulaşma</th><th>Uyum</th><th>Doğru</th><th>Hatalı</th><th>Ağrı</th><th>Güvenilirlik</th><th>Değişim</th><th>Son seans</th></tr></thead>
+              <tbody>
+                {weeklyRows(patient, activeProgram(store, patientId) ?? store.listPrograms(patientId)[0], sessions).map((r) => (
+                  <tr key={r.week}>
+                    <td>{r.week}</td>
+                    <td>{r.target === null ? '–' : `${r.target}°`}</td>
+                    <td>{r.best === null ? 'ölçüm yok' : `${Math.round(r.best)}°`}</td>
+                    <td>{r.reached === null ? '–' : r.reached ? '✅ ulaştı' : '⏳ henüz değil'}</td>
+                    <td>{pct(r.adherence)}</td>
+                    <td>{r.correct}</td>
+                    <td>{r.faulty}</td>
+                    <td>{r.pain ?? '–'}</td>
+                    <td>{r.reliability === null ? '–' : pct(r.reliability)}</td>
+                    <td>{r.change === null ? '–' : `${r.change >= 0 ? '+' : ''}${Math.round(r.change)}°`}</td>
+                    <td>{r.lastDate ? fmtDate(r.lastDate) : '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="small muted">Ölçüm yapılamayan günler sıfır olarak değil, “ölçüm yok” olarak gösterilir. Yeni hedefleri “Rehabilitasyon programı” sekmesinden belirleyin.</p>
+          </div>
+        </>
+      )}
       {tab === 'protocol' && status && (
         <>
           <div className="card">

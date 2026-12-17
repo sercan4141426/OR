@@ -4,7 +4,7 @@ import { getExercise } from '../core/exercises';
 import { guidedSummary } from '../core/guided';
 import type { DataStore } from './store';
 import { applyAclProgram } from './aclProgram';
-import { approveAdvance, createDraft, editProgram, setStatus } from './programs';
+import { approveAdvance, createDraft, setStatus } from './programs';
 import type { ExerciseId } from '../core/exercises';
 
 /** Seeds a demo ACL-reconstruction patient (3.5 weeks post-op) with synthetic session history. */
@@ -52,7 +52,6 @@ export function seedDoctorDemos(store: DataStore, now = new Date()) {
   setStatus(store, p2.id, 'active');
   approveAdvance(store, p2.id, 1);
   store.addPatient({ name: 'Demo Talep (Zeynep S.)', age: 55, surgeryType: 'shoulder', surgeryDate: iso(day(5)), affectedSide: 'right', diagnosis: 'Sağ omuz cerrahisi', doctorId: 'dr-demo', status: 'pending', accessCode: 'DEMO05' });
-  void editProgram;
 }
 
 function seedDemoInner(store: DataStore, now: Date): string {

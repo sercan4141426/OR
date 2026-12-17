@@ -46,6 +46,8 @@ class Assistant {
   private keepAlive = 0;
   private trVoice: SpeechSynthesisVoice | null = null;
   private clipBase = '';
+  /** Last spoken messages (for the in-app history and automated tests). */
+  history: { text: string; priority: number; t: number }[] = [];
 
   constructor() {
     try {
@@ -63,6 +65,7 @@ class Assistant {
       window.speechSynthesis.addEventListener?.('voiceschanged', pick);
     }
     if (typeof document !== 'undefined') this.clipBase = new URL('voice/', document.baseURI).href;
+    if (typeof window !== 'undefined') (window as unknown as { __orthorehabVoice: unknown }).__orthorehabVoice = this.history;
   }
 
   subscribe(l: Listener) {
@@ -174,6 +177,8 @@ class Assistant {
   /** Queue a message. Higher priority (lower number) interrupts lower priority speech. */
   say(m: Utter) {
     if (!this.active) return;
+    this.history.push({ text: m.text, priority: m.priority ?? 2, t: Date.now() });
+    if (this.history.length > 50) this.history.splice(0, this.history.length - 50);
     const item = { ...m, priority: m.priority ?? 2, t: Date.now() };
     if (item.key) this.queue = this.queue.filter((q) => q.key !== item.key);
     // drop stale low-priority items; keep the queue short

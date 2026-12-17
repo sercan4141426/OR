@@ -3,6 +3,7 @@ import { useHashRoute } from './ui/router';
 import { Home } from './ui/pages/Home';
 import { Lab } from './ui/pages/Lab';
 import { PatientLogin } from './ui/pages/PatientLogin';
+import { PatientRegister } from './ui/pages/PatientRegister';
 import { PatientHome } from './ui/pages/PatientHome';
 import { PatientExercise } from './ui/pages/PatientExercise';
 import { ImportProgram } from './ui/pages/ImportProgram';
@@ -29,6 +30,7 @@ function Page({ parts }: { parts: string[] }) {
       return <ImportProgram code={b ?? ''} />;
     case 'patient':
       if (!b) return <PatientLogin />;
+      if (b === 'register') return <PatientRegister />;
       if (c === 'exercise' && d) return <PatientExercise patientId={b} assignmentId={d} />;
       return <PatientHome patientId={b} />;
     case 'doctor':
