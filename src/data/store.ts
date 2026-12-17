@@ -3,7 +3,7 @@
  * LocalStorage implementation can later be replaced by a REST/Firebase backend
  * or a Capacitor SQLite plugin without touching the UI.
  */
-import { emptySnapshot, type Assignment, type ClinicSettings, type DataSnapshot, type Patient, type SessionRecord } from './models';
+import { emptySnapshot, type Assignment, type ClinicSettings, type DataSnapshot, type Message, type Patient, type RehabProgram, type SessionRecord } from './models';
 
 export interface KeyValueBackend {
   getItem(key: string): string | null;
@@ -167,6 +167,39 @@ export class DataStore {
     this.commit();
   }
 
+  // Programmes (v3)
+  listPrograms(patientId?: string): RehabProgram[] {
+    return (this.data.programs ?? []).filter((p) => !patientId || p.patientId === patientId).sort((a, b) => b.version - a.version || b.createdAt.localeCompare(a.createdAt));
+  }
+  getProgram(id: string): RehabProgram | undefined {
+    return (this.data.programs ?? []).find((p) => p.id === id);
+  }
+  putProgram(p: RehabProgram): void {
+    const list = this.data.programs ?? [];
+    const exists = list.some((x) => x.id === p.id);
+    this.data = { ...this.data, programs: exists ? list.map((x) => (x.id === p.id ? p : x)) : [...list, p] };
+    this.commit();
+  }
+
+  // Messages (v3)
+  listMessages(patientId: string, to?: Message['to']): Message[] {
+    return (this.data.messages ?? []).filter((m) => m.patientId === patientId && (!to || m.to === to)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  listDoctorInbox(doctorId: string): Message[] {
+    return (this.data.messages ?? []).filter((m) => m.doctorId === doctorId && m.to === 'doctor').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  addMessage(m: Omit<Message, 'id' | 'createdAt' | 'read'> & Partial<Pick<Message, 'createdAt' | 'read'>>): Message {
+    const msg: Message = { ...m, id: uid('m_'), createdAt: m.createdAt ?? new Date().toISOString(), read: m.read ?? false };
+    this.data = { ...this.data, messages: [...(this.data.messages ?? []), msg] };
+    this.commit();
+    return msg;
+  }
+  markRead(ids: string[]): void {
+    const set = new Set(ids);
+    this.data = { ...this.data, messages: (this.data.messages ?? []).map((m) => (set.has(m.id) ? { ...m, read: true } : m)) };
+    this.commit();
+  }
+
   // Settings
   settings(): ClinicSettings {
     return this.data.settings;
@@ -192,7 +225,9 @@ export class DataStore {
     const [patients, np] = mergeById(this.data.patients, incoming.patients);
     const [assignments, na] = mergeById(this.data.assignments, incoming.assignments);
     const [sessions, ns] = mergeById(this.data.sessions, incoming.sessions);
-    this.data = { ...this.data, patients, assignments, sessions };
+    const [programs] = mergeById(this.data.programs ?? [], incoming.programs);
+    const [messages] = mergeById(this.data.messages ?? [], incoming.messages);
+    this.data = { ...this.data, patients, assignments, sessions, programs, messages };
     this.commit();
     return { patients: np, assignments: na, sessions: ns };
   }

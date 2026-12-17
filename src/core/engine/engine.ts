@@ -57,6 +57,26 @@ export const UNRELIABLE_TEXT: Record<UnreliableReason, string> = {
 /** Displacement (torso lengths) of a limb that should stay still before it counts as moved. */
 export const STABLE_LIMIT = 0.12;
 
+/** Structured coaching events consumed by the voice coach (the engine itself never speaks). */
+export type Cue =
+  | { type: 'start_ok' }
+  | { type: 'moving' }
+  | { type: 'approaching' }
+  | { type: 'target_reached' }
+  | { type: 'limit_near' }
+  | { type: 'limit_exceeded' }
+  | { type: 'limit_critical' }
+  | { type: 'stable_moved' }
+  | { type: 'compensation'; issue: FormIssueId }
+  | { type: 'rep_ok'; n: number }
+  | { type: 'rep_bad'; n: number; issue?: FormIssueId }
+  | { type: 'partial' }
+  | { type: 'too_fast' }
+  | { type: 'hold_start'; sec: number }
+  | { type: 'hold_tick'; second: number }
+  | { type: 'hold_done' }
+  | { type: 'unreliable'; reason: UnreliableReason };
+
 export type LimbMark = 'ok' | 'warn' | 'error' | 'unreliable' | 'stable' | 'neutral';
 
 export interface EngineFrame {
@@ -78,12 +98,18 @@ export interface EngineFrame {
   speak: FeedbackMessage | null;
   events: AnalyzerEvent[];
   repElapsedMs: number | null;
+  cues: Cue[];
+  /** Measured angle is beyond the doctor's safety limit (confirmed). */
+  limitExceeded: boolean;
 }
 
 export interface EngineConfig extends AnalyzerConfig {
   /** null = raw landmarks (v1 behaviour, for comparisons). */
   stabilizer?: StabilizerConfig | null;
   requireStartPosition?: boolean;
+  /** Doctor-set safety limits for the measured angle (independent from the target). */
+  limitMax?: number;
+  limitMin?: number;
 }
 
 export interface EngineSummary extends SessionSummary {
@@ -117,6 +143,11 @@ export class ExerciseEngine {
   private repStart: number | null = null;
   private mirrorSuspect = 0;
   private stableRef: Map<number, [number, number]> | null = null;
+  private cues: Cue[] = [];
+  private repFlags = { approaching: false, near: false, exceeded: false, critical: false };
+  private beyondCount = 0;
+  private criticalCount = 0;
+  private wasMoving = false;
 
   constructor(private cfg: EngineConfig) {
     this.def = getExercise(cfg.exerciseId);
@@ -135,6 +166,7 @@ export class ExerciseEngine {
   process(input: PoseFrame | null): EngineFrame {
     const t = input?.t ?? 0;
     this.frames++;
+    this.cues = [];
     if (!input) return this.unreliable(t, null, 'no_person', []);
 
     // orientation / resolution change (e.g. phone rotated): restart tracking cleanly
@@ -181,6 +213,7 @@ export class ExerciseEngine {
       this.readyCount = progressNow < 0.25 && chainStill ? this.readyCount + 1 : 0;
       if (this.readyCount >= 10) {
         this.ready = true;
+        this.cues.push({ type: 'start_ok' });
         this.fb.offer('start_ok', `Başlangıç pozisyonu doğru. ${this.spec.cues.move(this.side)}`, 'guidance', t);
       } else {
         this.fb.offer('start', this.spec.cues.start, 'guidance', t);
@@ -191,6 +224,36 @@ export class ExerciseEngine {
     // --- analysis ---
     const analysis = this.analyzer.process(frame);
     const events = analysis.events;
+    const moving = analysis.phase !== 'rest';
+    if (moving && !this.wasMoving) {
+      this.cues.push({ type: 'moving' });
+      this.repFlags = { approaching: false, near: false, exceeded: false, critical: false };
+    }
+    this.wasMoving = moving;
+    if (moving && analysis.progress >= 0.75 && analysis.progress < 0.95 && !this.repFlags.approaching) {
+      this.repFlags.approaching = true;
+      this.cues.push({ type: 'approaching' });
+    }
+    // doctor-defined safety limit (only on reliable measurements)
+    const ang = analysis.angle;
+    if (ang !== null && (this.cfg.limitMax !== undefined || this.cfg.limitMin !== undefined)) {
+      const beyond = Math.max(this.cfg.limitMax !== undefined ? ang - this.cfg.limitMax : -Infinity, this.cfg.limitMin !== undefined ? this.cfg.limitMin - ang : -Infinity);
+      if (beyond > -5 && !this.repFlags.near && beyond <= 0) {
+        this.repFlags.near = true;
+        this.cues.push({ type: 'limit_near' });
+      }
+      this.beyondCount = beyond > 0 ? this.beyondCount + 1 : 0;
+      this.criticalCount = beyond > 10 ? this.criticalCount + 1 : 0;
+      if (this.beyondCount >= 3 && !this.repFlags.exceeded) {
+        this.repFlags.exceeded = true;
+        this.cues.push({ type: 'limit_exceeded' });
+        this.analyzer.flagIssue('limit_exceeded');
+      }
+      if (this.criticalCount >= 8 && !this.repFlags.critical) {
+        this.repFlags.critical = true;
+        this.cues.push({ type: 'limit_critical' });
+      }
+    }
 
     // stable limb monitoring (independent tracks): displacement since the repetition started,
     // normalised by body size, confirmed over several frames
@@ -213,6 +276,7 @@ export class ExerciseEngine {
         if (!this.stableFlagged) {
           this.stableFlagged = true;
           this.stableViolations++;
+          this.cues.push({ type: 'stable_moved' });
         }
         this.fb.offer('stable', this.spec.cues.stable(this.side), 'correction', t);
       }
@@ -227,19 +291,31 @@ export class ExerciseEngine {
           this.transient = { state: 'rep_bad', until: t + 900 };
           const first = e.rep.formIssues[0] as FormIssueId;
           this.fb.offer('rep_bad', `Hatalı tekrar: ${FORM_MESSAGES[first] ?? ''}`, 'error', t);
+          this.cues.push({ type: 'rep_bad', n: e.rep.index, issue: first });
         } else {
           this.correct++;
           this.transient = { state: 'rep_ok', until: t + 900 };
+          this.cues.push({ type: 'rep_ok', n: e.rep.index });
         }
-        if (e.rep.tooFast) this.fb.offer('fast', 'Hareketi biraz daha yavaş yapın.', 'correction', t);
+        if (e.rep.tooFast) {
+          this.fb.offer('fast', 'Hareketi biraz daha yavaş yapın.', 'correction', t);
+          this.cues.push({ type: 'too_fast' });
+        }
         this.stableFlagged = false;
         this.repStart = null;
       } else if (e.type === 'issue' && e.issue !== 'too_fast') {
         this.fb.offer(`issue_${e.issue}`, FORM_MESSAGES[e.issue], 'correction', t);
+        this.cues.push({ type: 'compensation', issue: e.issue });
       } else if (e.type === 'partial') {
-        this.fb.offer('partial', 'Hareket yarıda kaldı; hedefe kadar devam etmeye çalışın.', 'correction', t);
-      } else if (e.type === 'hold_start') this.holding = true;
-      else if (e.type === 'hold_done') {
+        this.fb.offer('partial', 'Hareket yarıda kaldı.', 'correction', t);
+        this.cues.push({ type: 'partial' });
+      } else if (e.type === 'target_reached') this.cues.push({ type: 'target_reached' });
+      else if (e.type === 'hold_tick') this.cues.push({ type: 'hold_tick', second: e.second });
+      else if (e.type === 'hold_start') {
+        this.holding = true;
+        this.cues.push({ type: 'hold_start', sec: e.holdSec });
+      } else if (e.type === 'hold_done') {
+        this.cues.push({ type: 'hold_done' });
         this.holding = false;
         this.fb.offer('back', this.spec.cues.back, 'guidance', t);
       }
@@ -269,7 +345,10 @@ export class ExerciseEngine {
 
   private unreliable(t: number, stab: StabilizedFrame | null, reason: UnreliableReason, events: AnalyzerEvent[], confidence = 0): EngineFrame {
     this.unreliableFrames++;
-    if (this.unreliableCount >= 8 || reason === 'no_person') this.fb.offer(`unrel_${reason}`, UNRELIABLE_TEXT[reason], 'reliability', t);
+    if (this.unreliableCount >= 8 || reason === 'no_person') {
+      this.fb.offer(`unrel_${reason}`, UNRELIABLE_TEXT[reason], 'reliability', t);
+      if (this.unreliableCount === 8 || this.unreliableCount % 150 === 0) this.cues.push({ type: 'unreliable', reason });
+    }
     return this.output(t, stab, null, 'unreliable', confidence, null, events, null, reason);
   }
 
@@ -306,6 +385,8 @@ export class ExerciseEngine {
       speak,
       events,
       repElapsedMs: this.repStart === null ? null : t - this.repStart,
+      cues: this.cues,
+      limitExceeded: this.beyondCount >= 3,
     };
   }
 

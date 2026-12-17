@@ -4,10 +4,55 @@ import { getExercise } from '../core/exercises';
 import { guidedSummary } from '../core/guided';
 import type { DataStore } from './store';
 import { applyAclProgram } from './aclProgram';
+import { approveAdvance, createDraft, editProgram, setStatus } from './programs';
+import type { ExerciseId } from '../core/exercises';
 
 /** Seeds a demo ACL-reconstruction patient (3.5 weeks post-op) with synthetic session history. */
 export function seedDemo(store: DataStore, now = new Date()): string {
-  return store.batch(() => seedDemoInner(store, now));
+  return store.batch(() => {
+    const id = seedDemoInner(store, now);
+    store.updatePatient(id, { doctorId: 'dr-sercan', status: 'approved', surgeryType: 'acl', age: 32 });
+    seedDoctorDemos(store, now);
+    return id;
+  });
+}
+
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Fictional demo patients for the two demo doctors (no real patient data). */
+export function seedDoctorDemos(store: DataStore, now = new Date()) {
+  if (store.findByAccessCode('DEMO02')) return;
+  const day = (n: number) => new Date(now.getTime() - n * 86400000);
+  // Dr. Sercan Oktar: total knee arthroplasty, 2nd post-op week
+  const tka = store.addPatient({ name: 'Demo Hasta (Fatma K.)', age: 68, surgeryType: 'tka', surgeryDate: iso(day(10)), affectedSide: 'right', diagnosis: 'Sağ total diz protezi', doctorId: 'dr-sercan', status: 'approved', accessCode: 'DEMO02', notes: 'Kurgusal demo hasta.' });
+  const p1 = createDraft(store, tka.id, 'dr-sercan');
+  setStatus(store, p1.id, 'approved');
+  setStatus(store, p1.id, 'active');
+  approveAdvance(store, p1.id, 1);
+  const byEx = new Map(store.listAssignments(tka.id, true).map((a) => [a.exerciseId as ExerciseId, a]));
+  for (let d = 9; d >= 1; d--) {
+    if (d === 4) continue;
+    const start = day(d);
+    start.setHours(10, 0, 0, 0);
+    const flex = 45 + (9 - d) * 6;
+    const a = byEx.get('heel_slide');
+    const seq = generateSequence({ exerciseId: 'heel_slide', side: 'right', reps: 5, peak: flex, peakJitter: 3, noise: 0.003, seed: d * 13, fps: 15, repSec: 4, rest: 4 + d * 0.6 });
+    const an = new ExerciseAnalyzer({ exerciseId: 'heel_slide', side: 'right', targetAngle: d > 3 ? 60 : 90, targetReps: 5 });
+    seq.frames.forEach((f) => an.process(f));
+    const summary = { ...an.summary(), correctReps: 5 - (d % 3 === 0 ? 1 : 0), faultyReps: d % 3 === 0 ? 1 : 0, unreliableRatio: 0.05 };
+    store.addSession({ patientId: tka.id, assignmentId: a?.id, exerciseId: 'heel_slide', startedAt: start.toISOString(), endedAt: new Date(start.getTime() + summary.durationSec * 1000).toISOString(), source: 'synthetic', painBefore: Math.max(2, 6 - Math.floor((9 - d) / 2)), painAfter: Math.max(1, 5 - Math.floor((9 - d) / 2)), summary });
+  }
+  store.addMessage({ patientId: tka.id, doctorId: 'dr-sercan', from: 'doctor', to: 'patient', text: 'Bugün egzersizlerinizi daha yavaş yapın. Ağrı artarsa durun.', createdAt: day(1).toISOString() });
+  // pending request for Dr. Sercan
+  store.addPatient({ name: 'Demo Talep (Mehmet A.)', age: 61, surgeryType: 'tka', surgeryDate: iso(day(3)), affectedSide: 'left', diagnosis: 'Sol total diz protezi', doctorId: 'dr-sercan', status: 'pending', accessCode: 'DEMO04' });
+  // Dr. Demo: total hip arthroplasty (fictional)
+  const tha = store.addPatient({ name: 'Demo Hasta (Kemal T.)', age: 72, surgeryType: 'tha', surgeryDate: iso(day(16)), affectedSide: 'left', diagnosis: 'Sol total kalça protezi', doctorId: 'dr-demo', status: 'approved', accessCode: 'DEMO03', notes: 'Kurgusal demo hasta.' });
+  const p2 = createDraft(store, tha.id, 'dr-demo');
+  setStatus(store, p2.id, 'approved');
+  setStatus(store, p2.id, 'active');
+  approveAdvance(store, p2.id, 1);
+  store.addPatient({ name: 'Demo Talep (Zeynep S.)', age: 55, surgeryType: 'shoulder', surgeryDate: iso(day(5)), affectedSide: 'right', diagnosis: 'Sağ omuz cerrahisi', doctorId: 'dr-demo', status: 'pending', accessCode: 'DEMO05' });
+  void editProgram;
 }
 
 function seedDemoInner(store: DataStore, now: Date): string {

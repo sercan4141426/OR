@@ -46,7 +46,7 @@ function base(id: ExerciseId, over: Partial<EvaluationSpec>): EvaluationSpec {
     plane: def.view === 'front' ? 'frontal' : 'sagittal',
     cameraDirection: def.view === 'front' ? 'Önden' : 'Yandan',
     limits: [-20, 170],
-    critical: def.formChecks.map((c) => c.id),
+    critical: [...def.formChecks.map((c) => c.id), 'limit_exceeded'],
     cues: {
       start: 'Başlangıç pozisyonuna geçin.',
       move: (s) => `${cap(sideTr(s))} bacağınızı yavaşça hareket ettirin.`,

@@ -3,6 +3,7 @@
  * (Web Speech API recognition where the browser supports it, e.g. Chrome on Android).
  * When packaged with Capacitor these can be backed by native TTS / speech plugins.
  */
+import { assistant, type Priority } from './assistant';
 
 export type VoiceCommand = 'start' | 'pause' | 'resume' | 'finish' | 'repeat' | 'next' | 'help';
 
@@ -46,52 +47,37 @@ export function voiceEnabled() {
 
 /** True while the assistant is talking (and shortly after), so recognition ignores its own voice. */
 export function isSpeaking(): boolean {
-  return !!synth()?.speaking || Date.now() < quietUntil;
+  return assistant.isSpeaking || !!synth()?.speaking || Date.now() < quietUntil;
 }
 
-function utter(text: string): SpeechSynthesisUtterance {
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'tr-TR';
-  u.rate = 1.0;
-  const tr = synth()?.getVoices().find((v) => v.lang.toLowerCase().startsWith('tr'));
-  if (tr) u.voice = tr;
-  quietUntil = Date.now() + 400 + text.length * 70;
-  u.onend = () => (quietUntil = Date.now() + 700);
-  return u;
-}
-
-export function speak(text: string, opts: { interrupt?: boolean; dedupeMs?: number } = {}) {
-  const s = synth();
-  if (!enabled || !s) return;
+export function speak(text: string, opts: { interrupt?: boolean; dedupeMs?: number; clips?: string[]; priority?: Priority } = {}) {
+  if (!enabled) return;
   const now = Date.now();
   if (text === lastSpoken && now - lastSpokenAt < (opts.dedupeMs ?? 4000)) return;
   lastSpoken = text;
   lastSpokenAt = now;
-  if (opts.interrupt) s.cancel();
-  s.speak(utter(text));
+  quietUntil = now + 400 + text.length * 70;
+  assistant.say({ text, clips: opts.clips, priority: opts.priority ?? (opts.interrupt ? 1 : 2) });
 }
 
-/** Speaks and resolves when finished (or immediately when speech is unavailable/disabled). */
+/** Speaks and resolves when (approximately) finished. */
 export function speakAsync(text: string, interrupt = false): Promise<void> {
-  const s = synth();
-  if (!enabled || !s) return Promise.resolve();
-  if (interrupt) s.cancel();
+  if (!enabled || !assistant.active) return Promise.resolve();
+  speak(text, { interrupt, dedupeMs: 0 });
   return new Promise((resolve) => {
-    const u = utter(text);
-    const done = () => {
-      quietUntil = Date.now() + 700;
-      resolve();
-    };
-    u.onend = done;
-    u.onerror = done;
-    s.speak(u);
-    // safety net: some browsers never fire onend
-    setTimeout(done, 1500 + text.length * 120);
+    const start = Date.now();
+    const poll = () => (!assistant.isSpeaking && Date.now() - start > 300) || Date.now() - start > 2500 + text.length * 110 ? resolve() : setTimeout(poll, 150);
+    setTimeout(poll, 300);
   });
 }
 
 export function stopSpeaking() {
   synth()?.cancel();
+}
+
+/** True when the assistant was activated and verified (TTS or clips). */
+export function assistantActive() {
+  return assistant.active;
 }
 
 /** Reads several sentences one after another; returns a cancel function. */

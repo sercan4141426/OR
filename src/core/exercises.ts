@@ -51,6 +51,7 @@ export type FormIssueId =
   | 'too_fast'
   | 'knee_lag'
   | 'stable_limb_moved'
+  | 'limit_exceeded'
   | 'wrong_view';
 
 export type CameraView = 'front' | 'side';
@@ -173,6 +174,7 @@ export const FORM_MESSAGES: Record<FormIssueId, string> = {
   too_fast: 'Hareketi daha yavaş ve kontrollü yapın.',
   knee_lag: 'Dizinizi tamamen düz tutun.',
   stable_limb_moved: 'Diğer bacağınızı sabit tutun.',
+  limit_exceeded: 'Doktorunuzun belirlediği hareket sınırını aşmayın.',
   wrong_view: 'Kamera açısını talimata göre ayarlayın.',
 };
 
