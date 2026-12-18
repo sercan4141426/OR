@@ -225,7 +225,8 @@ await test('V3-09/10/11 – live camera area dominates; small PiP reference; not
   const geo = await page.evaluate(() => {
     const st = document.querySelector('[data-testid=camera-stage]').getBoundingClientRect();
     const pip = document.querySelector('[data-testid=pip-window]').getBoundingClientRect();
-    const cal = document.querySelector('[data-testid=calibration-panel]').getBoundingClientRect();
+    // calibration may already be finished (synthetic, ~1.5 s): then there is no panel to measure
+    const cal = document.querySelector('[data-testid=calibration-panel]')?.getBoundingClientRect() ?? { width: 0, height: 0 };
     return { stageH: st.height, vh: innerHeight, stageA: st.width * st.height, pipA: pip.width * pip.height, calA: cal.width * cal.height, pipRight: Math.round(st.right - pip.right), pipTop: Math.round(pip.top - st.top) };
   });
   assert.ok(geo.stageH / geo.vh >= 0.8, `camera stage ${(geo.stageH / geo.vh).toFixed(2)} of the screen`);
@@ -252,7 +253,7 @@ await test('V3-15 – safety limit exceeded triggers a safety warning (synthetic
   await page.getByTestId('assignment-card').filter({ hasText: 'Topuk Kaydırma' }).getByTestId('start-assignment').click();
   await page.getByTestId('voice-activate').click();
   await page.getByRole('button', { name: /Sentetik demo/ }).click();
-  await page.getByRole('checkbox').check();
+  await page.getByRole('checkbox', { name: /Hatalı hareket/ }).check();
   await page.getByTestId('start-session').click();
   await page.getByTestId('session-running').waitFor({ timeout: 20000 });
   await waitVoice(page, /hareket sınırını aşmayın|Hareket sınırı aşıldı/, 40000);

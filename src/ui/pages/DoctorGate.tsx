@@ -7,13 +7,16 @@ import { seedDemo, seedDoctorDemos } from '../../data/demo';
 /** Demo doctor login: two demo accounts, one tap each. No real patient data. */
 export function DoctorGate({ children }: { children: ReactNode }) {
   useStoreData();
-  const [doctorId, setDoctorId] = useState(getUiSession().doctorId);
+  // read the session on every render: after "Çıkış" the gate may stay mounted, and a stale
+  // id in component state rendered the dashboard without a doctor (crash, blank page)
+  const [, rerender] = useState(0);
+  const doctorId = getUiSession().doctorId;
   if (doctorId && DOCTORS.some((d) => d.id === doctorId)) return <>{children}</>;
   const login = (id: string) => {
     if (!store.findByAccessCode('DEMO01')) seedDemo(store);
     else seedDoctorDemos(store);
     setUiSession({ ...getUiSession(), doctor: true, doctorId: id });
-    setDoctorId(id);
+    rerender((n) => n + 1);
   };
   return (
     <div className="stack" style={{ maxWidth: 560, margin: '0 auto' }}>

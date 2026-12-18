@@ -78,10 +78,14 @@ export class CameraPoseSource implements PoseSource {
   async start(onFrame: PoseCallback): Promise<void> {
     if (!window.isSecureContext) throw new CameraError('Kamera yalnızca HTTPS bağlantısında kullanılabilir.', 'insecure');
     if (!navigator.mediaDevices?.getUserMedia) throw new CameraError('Bu tarayıcı kamera erişimini desteklemiyor.', 'unavailable');
+    this.variant = this.opts.model === 'lite' ? 'lite' : this.opts.model === 'heavy' ? 'heavy' : 'full';
+    // model download/initialisation runs IN PARALLEL with the camera permission prompt and start-up
+    const modelP = loadPoseLandmarker(this.variant);
+    modelP.catch(() => {});
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: this.opts.facingMode, width: { ideal: this.opts.width ?? 960 }, height: { ideal: this.opts.height ?? 540 }, frameRate: { ideal: 30 } },
+        video: { facingMode: this.opts.facingMode, width: { ideal: this.opts.width ?? 640 }, height: { ideal: this.opts.height ?? 480 }, frameRate: { ideal: 30 } },
       });
     } catch (e) {
       const name = (e as DOMException).name;
@@ -90,9 +94,8 @@ export class CameraPoseSource implements PoseSource {
     }
     this.video.srcObject = this.stream;
     await this.video.play();
-    this.variant = this.opts.model === 'lite' ? 'lite' : this.opts.model === 'heavy' ? 'heavy' : 'full';
     try {
-      this.landmarker = await loadPoseLandmarker(this.variant);
+      this.landmarker = await modelP;
     } catch (e) {
       if (this.variant !== 'lite') {
         // e.g. model download failed: try the smaller bundled model before giving up

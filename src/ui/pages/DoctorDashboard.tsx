@@ -21,6 +21,7 @@ export function DoctorDashboard() {
   const fileRef = useRef<HTMLInputElement>(null);
   const approved = patientsOf(store, doctorId, 'approved').filter((p) => p.name.toLocaleLowerCase('tr').includes(q.toLocaleLowerCase('tr')));
   const pending = patientsOf(store, doctorId, 'pending');
+  if (!doctor) return null; // logged out (the gate shows the login screen on the next render)
   const inbox = store.listDoctorInbox(doctorId);
   const unread = inbox.filter((m) => !m.read).length;
   // symptom alerts raised by the assistant's safety flow, newest first, until acknowledged

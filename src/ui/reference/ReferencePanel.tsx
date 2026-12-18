@@ -62,6 +62,7 @@ export function ReferencePanel({ def, side, target, compact = false, pip = false
     return isGuided(def) ? Math.floor(frames.length * 0.5) : best;
   }, [seq, def, frames.length]);
   const spec = specFor(def.id);
+  const [ready, setReady] = useState(false);
   const state = useRef({ t: 0, last: performance.now(), playing, speed, freeze });
   state.current.playing = playing;
   state.current.speed = speed;
@@ -79,6 +80,7 @@ export function ReferencePanel({ def, side, target, compact = false, pip = false
           av.load(frames, styleFor(def, side), endIdx, isGuided(def) ? null : chain[2]);
           av.setView(view, side);
           avatarRef.current = av;
+          let first = true;
           const loop = () => {
             if (disposed) return;
             raf = requestAnimationFrame(loop);
@@ -89,6 +91,12 @@ export function ReferencePanel({ def, side, target, compact = false, pip = false
             const dur = frames.length / 30;
             const i = s.freeze === 'start' ? 0 : s.freeze === 'end' ? endIdx : Math.floor(((s.t % dur) / dur) * frames.length);
             av.render(frames[Math.min(frames.length - 1, i)]);
+            if (first) {
+              first = false;
+              performance.mark?.('orthorehab:ref-first-frame');
+              canvasRef.current?.setAttribute('data-ready', '1');
+              setReady(true);
+            }
           };
           loop();
         } catch {
@@ -120,6 +128,7 @@ export function ReferencePanel({ def, side, target, compact = false, pip = false
         <span className="ref-title">Doğru hareket</span>
         <span className="badge warn" title="Animasyonlar klinik uzman onayı bekleyen taslaktır">Taslak · uzman onayı bekliyor</span>
       </div>}
+      {!failed && !ready && <div className="ref-loading" aria-hidden>Örnek hareket hazırlanıyor…</div>}
       {failed ? (
         <div className="ref-fallback">3D gösterim bu cihazda açılamadı (WebGL yok). Talimatları sesli dinleyebilirsiniz.</div>
       ) : (

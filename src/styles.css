@@ -357,3 +357,5 @@ button.big, .btn.big { min-height: 58px; font-size: 1.1rem; }
 .program-issues li { padding: 6px 10px; border-radius: 8px; font-size: 0.92rem; }
 .program-issues li.error { background: #fff1f1; color: #8a1c1c; }
 .program-issues li.warning { background: #fff8ed; color: #7a4a00; }
+.ref-loading { position: absolute; inset: auto 0 40% 0; text-align: center; font-size: 0.85rem; color: #64748b; pointer-events: none; }
+.ref-panel { position: relative; }

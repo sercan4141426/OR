@@ -1,4 +1,7 @@
-import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
+import type { PoseLandmarker } from '@mediapipe/tasks-vision';
+
+// loaded on demand (separate chunk): keeps the first page load small; prefetched on the exercise screen
+const vision = () => import('@mediapipe/tasks-vision');
 
 export type ModelVariant = 'lite' | 'full' | 'heavy';
 
@@ -40,6 +43,8 @@ export function loadPoseLandmarker(variant: ModelVariant = 'full', timeoutMs = 2
   const hit = cache.get(variant);
   if (hit) return hit;
   const p = withTimeout((async () => {
+    const t0 = performance.now();
+    const { FilesetResolver, PoseLandmarker } = await vision();
     const fileset = await FilesetResolver.forVisionTasks(assetUrl('mediapipe/wasm'));
     // lite and full are bundled with the app (offline capable); heavy is fetched from the CDN
     const modelAssetPath = variant === 'heavy' ? CDN_MODELS.heavy : assetUrl(`models/pose_landmarker_${variant}.task`);
@@ -52,18 +57,49 @@ export function loadPoseLandmarker(variant: ModelVariant = 'full', timeoutMs = 2
         minPosePresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
       });
+    let lm: PoseLandmarker;
     try {
-      const lm = await make('GPU');
+      lm = await make('GPU');
       activeDelegate = 'GPU';
-      return lm;
     } catch (e) {
       console.warn('GPU delegate unavailable, falling back to CPU', e);
-      const lm = await make('CPU');
+      lm = await make('CPU');
       activeDelegate = 'CPU';
-      return lm;
     }
+    warmUp(lm);
+    modelTimings[variant] = Math.round(performance.now() - t0);
+    performance.mark?.(`orthorehab:model-ready:${variant}`);
+    return lm;
   })(), timeoutMs, 'Model yükleme');
   cache.set(variant, p);
   p.catch(() => cache.delete(variant));
   return p;
+}
+
+/** Load + init time (ms) per variant, measured in this page (performance report). */
+export const modelTimings: Partial<Record<ModelVariant, number>> = {};
+
+/**
+ * The first inference compiles GPU shaders and can take hundreds of ms: run it once on a blank
+ * frame while the patient is still reading the instructions, not on the first camera frame.
+ */
+function warmUp(lm: PoseLandmarker) {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    c.getContext('2d')?.fillRect(0, 0, 256, 256);
+    lm.detectForVideo(c, performance.now());
+  } catch {
+    /* warm-up is best effort */
+  }
+}
+
+/** Start loading the runtime + model in the background (call when an exercise screen opens). */
+export function preloadPose(variant: ModelVariant = 'full') {
+  if (typeof window === 'undefined') return;
+  const go = () => void loadPoseLandmarker(variant).catch(() => {});
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+  if (ric) ric(go, { timeout: 800 });
+  else setTimeout(go, 200);
 }

@@ -6,6 +6,7 @@ import type { PoseFrame, SideSetting } from '../../core/types';
 import { NOISE_PRESETS, type Compensation } from '../../core/synthetic';
 import type { PoseSource } from '../../pose/PoseSource';
 import { CameraError, CameraPoseSource } from '../../pose/CameraPoseSource';
+import { preloadPose } from '../../pose/mediapipe';
 import { SyntheticPoseSource } from '../../pose/SyntheticPoseSource';
 import { keepAwake, vibrate } from '../../platform';
 import { assistant } from '../../platform/assistant';
@@ -125,6 +126,30 @@ export function SessionV3(p: SessionV3Props) {
   const releaseWake = useRef<() => void>(() => {});
   const lastHud = useRef(0);
   const predictor = useRef(new OverlayPredictor());
+  // start downloading + initialising the pose model while the patient reads the instructions
+  // (after the reference animation has drawn its first frame, so the two do not compete)
+  useEffect(() => {
+    if (sourceKind !== 'camera') return;
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      preloadPose('full');
+    };
+    if (performance.getEntriesByName?.('orthorehab:ref-first-frame').length) go();
+    let obs: PerformanceObserver | null = null;
+    try {
+      obs = new PerformanceObserver((l) => l.getEntries().some((e) => e.name === 'orthorehab:ref-first-frame') && go());
+      obs.observe({ type: 'mark', buffered: false });
+    } catch {
+      /* no PerformanceObserver: timeout below */
+    }
+    const h = setTimeout(go, 2500);
+    return () => {
+      clearTimeout(h);
+      obs?.disconnect();
+    };
+  }, [sourceKind]);
   const farSideSpoken = useRef(-1e9);
   const drawState = useRef<{ f: EngineFrame | null; aspect: number; mirrored: boolean; transparent: boolean }>({ f: null, aspect: 4 / 3, mirrored: false, transparent: false });
   const frameCount = useRef(0);
