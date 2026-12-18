@@ -49,6 +49,15 @@ jobs:
             (cd ../v3 && npm ci && npm run build)
             mkdir -p dist/v3 && cp -r ../v3/dist/. dist/v3/
           fi
+      # Preview of the v4 overnight branch at <site>/v4/
+      - name: Build v4 preview
+        run: |
+          if git ls-remote --exit-code --heads origin claude/v4-overnight >/dev/null; then
+            git fetch --depth 1 origin claude/v4-overnight
+            git worktree add ../v4 FETCH_HEAD
+            (cd ../v4 && npm ci && npm run build)
+            mkdir -p dist/v4 && cp -r ../v4/dist/. dist/v4/
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
