@@ -56,5 +56,18 @@ Kaynak kısaltmaları: **K** = kullanıcı bildirimi · **DR** = DOCTOR_AGENT_RE
 ## P3 – Gelecek
 Yüzeyel EMG (arayüz taslağı FT raporunda), wrist/forearm, ayak bileği ve kalça egzersiz modülleri, yürüyüş/adım takibi, çok merkezli doktor yönetimi, sunucu ve senkronizasyon, klinik validasyon çalışması.
 
-## UX bulguları
-PATIENT_AGENT_REPORT ve UI_UX_REPORT tamamlandığında buraya eklenir.
+## UX bulguları (PATIENT_AGENT_REPORT / UI_UX_REPORT)
+| # | Sorun | Önem | Durum | Çözüm |
+|---|---|---|---|---|
+| U01 | "Koşuya ne zaman başlayabilirim" `start` olarak yorumlanıp kamera açılıyordu ("rapor" içeren soru oturumu bitirebiliyordu) | Kritik | ✅ | Oturumu başlatan/bitiren komutlar yalnız kısa emir cümlelerinde; soru ekli cümleler komut sayılmaz; "aktiviteye dönüş" niyeti. Birim testi + E2E TEST 14 |
+| U02 | "Bacağım şişti ve kızardı" anlaşılmıyordu | Kritik | ✅ | Uzuv + şişlik/kızarıklık/morarma kırmızı bayrağı; tanınmayan belirti cümlesinde güvenli geri dönüş (duraklat + doktora başvur). Klinik ifade listesi **doktor onayı gerektirir** |
+| U03 | Erişim kodu hastaya hiç gösterilmiyordu | Kritik | ✅ | Kayıt sonrası ve ana ekranda gösteriliyor. E2E TEST 02 |
+| U04 | Belirti bildirimi yalnız konuşmaya bağlıydı | Kritik | ✅ | "⚠ Bir sorun var" listesi (ana ekran + egzersiz üst çubuğu), aynı güvenlik akışı. E2E TEST 18 |
+| U05 | Yavaş ağda 50 sn ilerleme göstergesi yok | Yüksek | ⬜ | İndirme yüzdesi, aşamalı durum, Wi-Fi önerisi, modeli önceden indirme |
+| U06 | Egzersiz ekranında 44 px altı hedefler (Bitir 40 px, PiP 26 px) | Yüksek | 🟡 | Üst/alt çubuk 48 px, PiP 40 px. **Açık:** ağrı ölçeği, referans kontrolleri |
+| U07 | Bitir/✕ onaysız; 1/20 tekrarda özet "%100 hedefe ulaşan" | Yüksek | 🟡 | Eksik tekrarda onay penceresi ✅. **Açık:** özette önce tamamlanma oranı |
+| U08 | Asistanın 2–3 ayrı kontrolü; ilk soru ~2,5 sn gecikmeli (etkinleştirme) | Yüksek | ⬜ | Tek asistan bileşeni; etkinleştirmeyi dinlemeyle paralel yapmak |
+| U09 | Ses kapalıyken sesli koçluğun yazılı karşılığı yok (işitme engelli) | Yüksek | ⬜ | Altyazı şeridi, sayaç parlaması, titreşim |
+| U10 | Hasta ana sayfası 5–6,5 ekran uzunluğunda | Yüksek | ⬜ | Üstte tek "Bugün · Sıradaki [Başla]" kartı, geri kalanı sekmelerde |
+| U11 | Hastaya geliştirici seçenekleri görünüyordu (sentetik demo, hata simülasyonu) | Yüksek | ✅ | Hasta oturumunda yalnız `?debug=1` ile görünür. **Açık:** "Taslak" rozeti metni |
+| U12 | Giriş sayfası yalnız ÖÇB'ye hitap ediyor; `--warn` kontrastı 4,24:1; üst çubuk açısı ile iskelet etiketi farklı (45° / 54°); %150 yazıda kesilme | Orta | ⬜ | UI_UX_REPORT "Dinginlik DS v1" tasarım sistemi |

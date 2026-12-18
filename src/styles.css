@@ -263,7 +263,7 @@ button.big, .btn.big { min-height: 58px; font-size: 1.1rem; }
 .s3-top .name { font-weight: 700; font-size: 0.95rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s3-top .ang { font-variant-numeric: tabular-nums; font-size: 1.05rem; white-space: nowrap; }
 .s3-top .ang b { font-size: 1.35rem; }
-.s3-top button, .s3-bottom button { min-height: 40px; padding: 4px 10px; background: #1f252d; color: #fff; border-color: #2f3640; }
+.s3-top button, .s3-bottom button { min-height: 48px; min-width: 48px; padding: 4px 12px; background: #1f252d; color: #fff; border-color: #2f3640; }
 .s3-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #000; }
 .s3-stage > div > video, .s3-stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .s3-stage > div > video { object-fit: contain; }
@@ -286,7 +286,7 @@ button.big, .btn.big { min-height: 58px; font-size: 1.1rem; }
 .s3-dev { position: absolute; top: 6px; left: 6px; font-size: 0.7rem; background: rgba(0, 0, 0, 0.5); padding: 2px 6px; border-radius: 6px; pointer-events: none; }
 .pip { position: absolute; z-index: 3; background: #11161d; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); touch-action: none; }
 .pip-bar { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 2px 8px; font-size: 0.75rem; cursor: move; background: rgba(255, 255, 255, 0.06); }
-.pip-bar button { min-height: 26px; min-width: 26px; padding: 0 6px; font-size: 0.8rem; background: transparent; color: #fff; border: 0; }
+.pip-bar button { min-height: 40px; min-width: 40px; padding: 0 8px; font-size: 0.95rem; background: transparent; color: #fff; border: 0; }
 .pip .ref-panel { border: 0; border-radius: 0; background: transparent; }
 .pip .ref-canvas { min-height: 0; aspect-ratio: 4 / 3; height: auto; }
 .pip .pip-controls { padding: 2px 4px 4px; gap: 2px; }
@@ -301,7 +301,7 @@ button.big, .btn.big { min-height: 58px; font-size: 1.1rem; }
   .s3-top, .s3-bottom { position: absolute; left: 0; right: 0; z-index: 4; background: linear-gradient(rgba(10, 14, 20, 0.75), rgba(10, 14, 20, 0)); padding-left: calc(env(safe-area-inset-left) + 8px); padding-right: calc(env(safe-area-inset-right) + 8px); }
   .s3-top { top: 0; min-height: 0; padding-top: 4px; }
   .s3-bottom { bottom: 0; background: linear-gradient(rgba(10, 14, 20, 0), rgba(10, 14, 20, 0.8)); }
-  .s3-top button, .s3-bottom button { min-height: 36px; }
+  .s3-top button, .s3-bottom button { min-height: 44px; min-width: 44px; }
   .s3-bottom .cnt b { font-size: 1.15rem; }
   .s3-feedback { bottom: 58px; }
   .s3-checks { bottom: 58px; }

@@ -230,7 +230,7 @@ await test('TEST 04', 'Haftalık hareket açıklığı hedefinin belirlenmesi (d
 
 await test('TEST 05', 'Hastanın egzersizi açması (örnek hareket hızlı görünür)', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await page.getByTestId('assignment-card').filter({ hasText: 'Topuk Kaydırma' }).getByTestId('start-assignment').click();
   const t0 = Date.now();
   await page.waitForFunction(() => document.querySelector('.ref-canvas')?.getAttribute('data-ready') === '1', null, { timeout: 15000 });
@@ -279,7 +279,7 @@ await test('TEST 09', 'Sol bacak sabitken sağ bacağın hareketi (sentetik)', a
 
 await test('TEST 10', 'Hastanın doğru egzersiz yapması (sentetik hasta)', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await page.getByTestId('assignment-card').filter({ hasText: 'Topuk Kaydırma' }).getByTestId('start-assignment').click();
   await page.getByRole('button', { name: /Sentetik demo/ }).click();
   await page.getByTestId('start-session').click();
@@ -300,7 +300,7 @@ await test('TEST 10', 'Hastanın doğru egzersiz yapması (sentetik hasta)', asy
 
 await test('TEST 11', 'Hastanın yanlış egzersiz yapması (sentetik: sınır aşımı)', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await page.getByTestId('assignment-card').filter({ hasText: 'Topuk Kaydırma' }).getByTestId('start-assignment').click();
   await page.getByRole('button', { name: /Sentetik demo/ }).click();
   await page.getByRole('checkbox', { name: /Hatalı hareket/ }).check();
@@ -317,7 +317,7 @@ await test('TEST 13', 'Hasta kameradan çıkınca ölçüm durur (sentetik)', as
 
 await test('TEST 14', 'Hastanın sesli asistana soru sorması (sahte konuşma tanıma)', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await page.getByTestId('assignment-card').filter({ hasText: 'Topuk Kaydırma' }).getByTestId('start-assignment').click();
   const answers = [];
   answers.push(await ask(page, 'Bu hareketi nasıl yapacağım?', /Topuk Kaydırma[^:]*:/));
@@ -342,7 +342,7 @@ await test('TEST 14', 'Hastanın sesli asistana soru sorması (sahte konuşma ta
 
 await test('TEST 15', 'Sesli asistanın cevap vermesi (ses çıkışı kuyruğa giriyor)', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await ask(page, 'bugünkü egzersizlerimi tamamladım mı', /tamamladınız|Kalanlar/);
   await page.waitForFunction(() => (window.__orthorehabVoice ?? []).some((x) => /tamamladınız|Kalanlar/.test(x.text)), null, { timeout: 8000 });
   const st = await page.evaluate(() => window.__orthorehabDialog.at(-1));
@@ -353,7 +353,7 @@ await test('TEST 15', 'Sesli asistanın cevap vermesi (ses çıkışı kuyruğa 
 
 await test('TEST 16', 'Sesli komutla egzersizin durdurulması', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await page.getByTestId('assignment-card').filter({ hasText: 'Topuk Kaydırma' }).getByTestId('start-assignment').click();
   await page.getByRole('button', { name: /Sentetik demo/ }).click();
   await page.getByTestId('start-session').click();
@@ -376,7 +376,7 @@ console.log(`  ${results.at(-1).status === 'PASS' ? '✓' : '✗'} TEST 17 (TEST
 
 await test('TEST 18', 'Hastanın ağrı / kırmızı bayrak bildirmesi', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await page.getByTestId('assignment-card').filter({ hasText: 'Topuk Kaydırma' }).getByTestId('start-assignment').click();
   await page.getByRole('button', { name: /Sentetik demo/ }).click();
   await page.getByTestId('start-session').click();
@@ -389,7 +389,7 @@ await test('TEST 18', 'Hastanın ağrı / kırmızı bayrak bildirmesi', async (
   assert.match(await page.getByTestId('safety-stop').textContent(), /Egzersiz durduruldu/);
   await shot(page, '18-red-flag.png');
   // speech-independent reporting: "⚠ Bir sorun var" on the home screen
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await page.getByTestId('concern-button').first().click();
   await page.getByTestId('concern-option').filter({ hasText: 'Ateş' }).click();
   await page.getByText(/Doktorunuza bildirim gönderildi/).first().waitFor();
@@ -449,7 +449,7 @@ await test('TEST 20', 'Yavaş internet bağlantısı (~400 kbps, 400 ms)', async
 
 await test('TEST 21', 'Mobil cihaz kullanımı (Pixel 7 görünümü, dokunma hedefleri)', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await page.getByTestId('assistant-mic').waitFor();
   const small = await page.evaluate(() => [...document.querySelectorAll('button, a.button, input, select')].filter((e) => e.offsetParent).map((e) => ({ t: (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30), h: e.getBoundingClientRect().height, w: e.getBoundingClientRect().width })).filter((r) => r.h < 44 || r.w < 44));
   await shot(page, '21-patient-home-mobile.png');
@@ -460,7 +460,7 @@ await test('TEST 21', 'Mobil cihaz kullanımı (Pixel 7 görünümü, dokunma he
 
 await test('TEST 22', 'Mikrofon izninin reddedilmesi → yazılı soru alternatifi', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await page.evaluate(() => (window.__sr.mode = 'denied'));
   await page.getByTestId('assistant-mic').click();
   await page.getByText(/Mikrofon izni verilmedi/).waitFor();
@@ -477,7 +477,7 @@ await test('TEST 23', 'Kamera izninin reddedilmesi', async () => {
   await ctx.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
   });
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await page.getByTestId('assignment-card').filter({ hasText: 'Topuk Kaydırma' }).getByTestId('start-assignment').click();
   await page.getByTestId('start-session').click();
   await page.getByTestId('session-error').waitFor({ timeout: 20000 });
@@ -496,7 +496,7 @@ await test('TEST 24', 'Yanlış doktor hesabından / yetkisiz hasta erişimi', a
   await ctx.close();
   // a fresh device opening the patient URL must enter the access code
   const p2 = await newPage();
-  await p2.page.goto(BASE + `#/patient/${patientId}`);
+  await p2.page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await p2.page.getByTestId('patient-guard').waitFor();
   await p2.page.getByTestId('guard-code').fill('WRONG1');
   await p2.page.getByTestId('guard-submit').click();
@@ -508,7 +508,7 @@ await test('TEST 24', 'Yanlış doktor hesabından / yetkisiz hasta erişimi', a
 
 await test('TEST 25', 'Egzersiz sırasında bağlantının kesilmesi', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${patientId}`);
   await page.getByTestId('assignment-card').filter({ hasText: 'Topuk Kaydırma' }).getByTestId('start-assignment').click();
   await page.getByRole('button', { name: /Sentetik demo/ }).click();
   await page.getByTestId('start-session').click();

@@ -560,11 +560,16 @@ export function SessionV3(p: SessionV3Props) {
           {p.patientId && <PainScale label="Egzersiz öncesi ağrınız (0-10)" value={painBefore} onChange={setPainBefore} />}
           {painBefore !== undefined && painBefore >= 7 && <p className="notice warn">Ağrınız yüksek. Egzersizi hafif yapın ya da doktorunuza danışın.</p>}
           <div className="field">
-            <label>Hareket kaynağı</label>
-            <div className="tabs">
-              <button className={sourceKind === 'camera' ? 'active' : ''} onClick={() => setSourceKind('camera')}>📷 Kamera</button>
-              <button className={sourceKind === 'synthetic' ? 'active' : ''} onClick={() => setSourceKind('synthetic')}>🧪 Sentetik demo</button>
-            </div>
+            {/* patients only see the camera; synthetic demo / fault simulation are developer tools */}
+            {(!p.patientId || isDev()) && (
+              <>
+                <label>Hareket kaynağı</label>
+                <div className="tabs">
+                  <button className={sourceKind === 'camera' ? 'active' : ''} onClick={() => setSourceKind('camera')}>📷 Kamera</button>
+                  <button className={sourceKind === 'synthetic' ? 'active' : ''} onClick={() => setSourceKind('synthetic')}>🧪 Sentetik demo</button>
+                </div>
+              </>
+            )}
             {sourceKind === 'camera' ? (
               <div className="tabs">
                 <button className={facing === 'user' ? 'active' : ''} onClick={() => setFacing('user')}>Ön kamera</button>

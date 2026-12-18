@@ -199,7 +199,7 @@ await test('V3-05/06/07 – doctor approves the request, edits weekly targets an
 
 await test('V3-08/12/13/14 – patient sees the approved programme; voice assistant reads the doctor targets', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${newPatientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${newPatientId}`);
   await page.getByTestId('program-week').waitFor();
   assert.equal(await page.getByTestId('target-flexion').textContent(), '0–55°');
   assert.ok((await page.getByTestId('system-message').allTextContents()).some((t) => /programınız hazır/.test(t)));
@@ -257,7 +257,7 @@ await test('V3-09/10/11 – live camera area dominates; small PiP reference; not
 
 await test('V3-15 – safety limit exceeded triggers a safety warning (synthetic overshoot)', async () => {
   const { ctx, page, errors } = await newPage({ storageState: shared });
-  await page.goto(BASE + `#/patient/${newPatientId}`);
+  await page.goto(BASE + `?debug=1#/patient/${newPatientId}`);
   await page.getByTestId('assignment-card').filter({ hasText: 'Topuk Kaydırma' }).getByTestId('start-assignment').click();
   await page.getByTestId('voice-activate').click();
   await page.getByRole('button', { name: /Sentetik demo/ }).click();
@@ -295,7 +295,7 @@ await test('V3-16/17/18 – doctor changes the target; new version reaches the p
   shared = await ctx.storageState();
   await ctx.close();
   const p2 = await newPage({ storageState: shared });
-  await p2.page.goto(BASE + `#/patient/${newPatientId}`);
+  await p2.page.goto(BASE + `?debug=1#/patient/${newPatientId}`);
   await p2.page.getByTestId('program-week').waitFor();
   assert.ok((await p2.page.getByTestId('system-message').allTextContents()).some((t) => /sürüm 2/.test(t) && /60/.test(t)));
   assert.ok((await p2.page.getByTestId('doctor-message').allTextContents()).some((t) => /daha yavaş/.test(t)));
