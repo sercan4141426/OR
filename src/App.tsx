@@ -1,3 +1,4 @@
+import { PatientGuard } from './ui/pages/PatientGuard';
 import { useEffect } from 'react';
 import { useHashRoute } from './ui/router';
 import { Home } from './ui/pages/Home';
@@ -31,8 +32,8 @@ function Page({ parts }: { parts: string[] }) {
     case 'patient':
       if (!b) return <PatientLogin />;
       if (b === 'register') return <PatientRegister />;
-      if (c === 'exercise' && d) return <PatientExercise patientId={b} assignmentId={d} />;
-      return <PatientHome patientId={b} />;
+      if (c === 'exercise' && d) return <PatientGuard patientId={b}><PatientExercise patientId={b} assignmentId={d} /></PatientGuard>;
+      return <PatientGuard patientId={b}><PatientHome patientId={b} /></PatientGuard>;
     case 'doctor':
       return (
         <DoctorGate>

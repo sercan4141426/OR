@@ -139,7 +139,7 @@ th { color: var(--text-2); font-weight: 600; }
 .bodymap-figs { display: flex; justify-content: center; gap: 18px; }
 .bodymap-fig { width: 120px; height: auto; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; padding-bottom: 4px; }
-.chip { flex: none; min-height: 36px; padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; display: inline-flex; gap: 6px; align-items: center; background: var(--surface); }
+.chip { flex: none; min-height: 44px; min-width: 44px; padding: 6px 14px; border-radius: 999px; font-size: 0.95rem; display: inline-flex; gap: 6px; align-items: center; background: var(--surface); }
 .chip.on { background: var(--c, var(--primary)); color: #fff; border-color: transparent; }
 .chip .dot, .region-label .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--primary)); display: inline-block; }
 .chip.on .dot { background: #fff; }

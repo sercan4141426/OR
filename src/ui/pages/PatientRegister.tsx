@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DOCTORS } from '../../data/doctors';
+import { allDoctors } from '../../data/doctors';
 import { SURGERY_LABELS, type SurgeryType } from '../../data/models';
 import { registerPatient } from '../../data/programs';
 import { DoctorCard } from '../components/DoctorAvatar';
@@ -51,7 +51,7 @@ export function PatientRegister() {
       <div className="card">
         <h2>Takip eden doktorunuz</h2>
         <div className="stack">
-          {DOCTORS.map((d) => <DoctorCard key={d.id} d={d} selected={doctorId === d.id} onClick={() => setDoctorId(d.id)} testId={`choose-${d.id}`} cta={doctorId === d.id ? '✓ Seçildi' : 'Seç'} />)}
+          {allDoctors().map((d) => <DoctorCard key={d.id} d={d} selected={doctorId === d.id} onClick={() => setDoctorId(d.id)} testId={`choose-${d.id}`} cta={doctorId === d.id ? '✓ Seçildi' : 'Seç'} />)}
         </div>
         {err && <p className="error" style={{ marginTop: 8 }}>{err}</p>}
         <button className="primary big" type="submit" style={{ marginTop: 12 }} data-testid="register-submit">Kaydı tamamla ve doktoruma gönder</button>
