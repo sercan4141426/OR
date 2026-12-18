@@ -16,11 +16,13 @@ export function PatientRegister() {
   const [side, setSide] = useState<SideSetting>('right');
   const [doctorId, setDoctorId] = useState('');
   const [err, setErr] = useState('');
+  const [consent, setConsent] = useState(false);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !age || !doctorId) return setErr('Lütfen tüm alanları doldurun ve doktorunuzu seçin.');
     const n = Number(age);
     if (!(n >= 12 && n <= 110)) return setErr('Yaşınızı kontrol edin.');
+    if (!consent) return setErr('Devam etmek için aydınlatma metnini onaylayın.');
     const p = registerPatient(store, { name, age: n, surgeryType, surgeryDate, side, doctorId });
     rememberPatient(p.id);
     go(`patient/${p.id}`);
@@ -53,6 +55,19 @@ export function PatientRegister() {
         <div className="stack">
           {allDoctors().map((d) => <DoctorCard key={d.id} d={d} selected={doctorId === d.id} onClick={() => setDoctorId(d.id)} testId={`choose-${d.id}`} cta={doctorId === d.id ? '✓ Seçildi' : 'Seç'} />)}
         </div>
+        <details className="consent" style={{ marginTop: 12 }}>
+          <summary>Verileriniz nasıl kullanılır? (aydınlatma metni)</summary>
+          <ul className="small">
+            <li>Girdiğiniz bilgiler ve egzersiz sonuçlarınız <b>yalnızca bu cihazda</b> saklanır; seçtiğiniz doktor bu cihazda veya sizin paylaştığınız dosya/bağlantı ile görür.</li>
+            <li>Kamera görüntüsü telefonunuzda işlenir; <b>kaydedilmez ve gönderilmez</b>. Yalnızca eklem noktaları ve açılar saklanır.</li>
+            <li>Sesli soru için tarayıcının konuşma tanıma hizmeti kullanılır; Chrome’da ses kaydı Google sunucularına gönderilerek metne çevrilir. İstemezseniz soruları yazarak sorabilirsiniz.</li>
+            <li>Verilerinizi istediğiniz zaman doktorunuzdan sildirebilirsiniz. Bu bir araştırma prototipidir; tıbbi cihaz değildir.</li>
+          </ul>
+        </details>
+        <label className="row" style={{ marginTop: 8, alignItems: 'flex-start' }}>
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ width: 24, minHeight: 24 }} data-testid="consent" />
+          <span className="small">Aydınlatma metnini okudum; sağlık verilerimin rehabilitasyon takibi amacıyla işlenmesine açık rıza veriyorum.</span>
+        </label>
         {err && <p className="error" style={{ marginTop: 8 }}>{err}</p>}
         <button className="primary big" type="submit" style={{ marginTop: 12 }} data-testid="register-submit">Kaydı tamamla ve doktoruma gönder</button>
       </div>

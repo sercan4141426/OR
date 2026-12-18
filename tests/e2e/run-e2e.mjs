@@ -157,6 +157,7 @@ await test('V3-03/04 – new patient registers and chooses a doctor (pending unt
   await page.selectOption('#rg-side', 'right');
   await shot(page, '21-patient-register.png');
   await page.getByTestId('choose-dr-sercan').click();
+  await page.getByTestId('consent').check();
   await page.getByTestId('register-submit').click();
   await page.getByTestId('patient-pending').waitFor();
   newPatientId = page.url().split('/').pop();

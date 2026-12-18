@@ -170,12 +170,15 @@ await test('TEST 02', 'Yeni hasta kaydı ve doktor seçimi', async () => {
   await page.selectOption('#rg-side', 'right');
   await page.getByTestId(`choose-${doctorId}`).click();
   await page.getByTestId('register-submit').click();
+  await page.getByText(/aydınlatma metnini onaylayın/).waitFor(); // no registration without consent
+  await page.getByTestId('consent').check();
+  await page.getByTestId('register-submit').click();
   await page.getByTestId('patient-pending').waitFor();
   patientId = page.url().split('/').pop();
   shared = await ctx.storageState();
   assert.deepEqual(errors, []);
   await ctx.close();
-  return 'yeni kayıtlı doktor listede seçilebildi; durum: onay bekliyor';
+  return 'aydınlatma onayı olmadan kayıt engellendi; yeni kayıtlı doktor seçilebildi; durum: onay bekliyor';
 });
 
 await test('TEST 03', 'Doktorun hastayı onaylayıp egzersiz ataması', async () => {

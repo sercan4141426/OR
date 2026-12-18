@@ -29,7 +29,10 @@ export function makeAccessCode(existing: Set<string>): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   for (;;) {
     let c = '';
-    for (let i = 0; i < 6; i++) c += alphabet[Math.floor(Math.random() * alphabet.length)];
+    const rnd = new Uint32Array(6);
+    if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(rnd);
+    else for (let i = 0; i < 6; i++) rnd[i] = Math.floor(Math.random() * 2 ** 32);
+    for (let i = 0; i < 6; i++) c += alphabet[rnd[i] % alphabet.length];
     if (!existing.has(c)) return c;
   }
 }

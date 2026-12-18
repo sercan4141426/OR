@@ -67,7 +67,9 @@ export function painTrend(sessions: SessionRecord[]): RomPoint[] {
 export function sessionsToCsv(sessions: SessionRecord[], patientName: (id: string) => string): string {
   const head = ['tarih', 'hasta', 'egzersiz', 'taraf', 'kaynak', 'sure_sn', 'tekrar', 'hedef_tekrar', 'en_iyi_aci', 'ort_tepe_aci', 'hedef_aci', 'hedefe_ulasma_%', 'kalite', 'agri_once', 'agri_sonra', 'form_hatalari', 'not'];
   const esc = (v: unknown) => {
-    const s = v === undefined || v === null ? '' : String(v);
+    let s = v === undefined || v === null ? '' : String(v);
+    // CSV formula injection: a cell starting with = + - @ tab or CR would run as a formula
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const rows = sessions.map((s) => [
