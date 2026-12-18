@@ -71,3 +71,8 @@ Yüzeyel EMG (arayüz taslağı FT raporunda), wrist/forearm, ayak bileği ve ka
 | U10 | Hasta ana sayfası 5–6,5 ekran uzunluğunda | Yüksek | ⬜ | Üstte tek "Bugün · Sıradaki [Başla]" kartı, geri kalanı sekmelerde |
 | U11 | Hastaya geliştirici seçenekleri görünüyordu (sentetik demo, hata simülasyonu) | Yüksek | ✅ | Hasta oturumunda yalnız `?debug=1` ile görünür. **Açık:** "Taslak" rozeti metni |
 | U12 | Giriş sayfası yalnız ÖÇB'ye hitap ediyor; `--warn` kontrastı 4,24:1; üst çubuk açısı ile iskelet etiketi farklı (45° / 54°); %150 yazıda kesilme | Orta | ⬜ | UI_UX_REPORT "Dinginlik DS v1" tasarım sistemi |
+
+## Gerçek cihaz geri bildirimi (18.12.2026)
+| # | Sorun | Durum | Kök neden / çözüm |
+|---|---|---|---|
+| D01 | "Tekrar saymıyor" (açı ekranda görünüyor) | ✅ sentetik testte | 1) Ölçüm katmanı görünürlük ≥ 0,35'i kabul ederken tekrar sayan analiz ≥ 0,5 istiyordu: açı görünüyor, sayım hiç yapılmıyordu (v3 genel kontrolünde eşik indirilirken analiz unutulmuştu). Analiz artık aynı eşiği kullanıyor. 2) Başlangıç ve dönüş eşikleri teorik dinlenme açısına göreydi (ör. topuk kaydırmada 5°). Dinlenme açısı 20–25° olan hastada (TKA ekstansiyon kaybı, 2B perspektif) "hazır" onayı hiç gelmiyor ve dönüş tamamlanmıyordu. Artık hasta ~1 sn sabit durunca kendi dinlenme açısı başlangıç kabul ediliyor (aralığın en fazla %45'i). Kalibrasyon da aynı kuralı kullanıyor. Test: `tests/unit/counting.test.ts`. Gerçek cihazda yeniden denenmeli. |

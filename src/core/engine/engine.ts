@@ -135,6 +135,7 @@ export class ExerciseEngine {
   private readonly fb = new FeedbackScheduler();
   private ready: boolean;
   private readyCount = 0;
+  private restSamples: number[] = [];
   private unreliableCount = 0;
   private frames = 0;
   private unreliableFrames = 0;
@@ -160,8 +161,10 @@ export class ExerciseEngine {
     this.def = getExercise(cfg.exerciseId);
     this.spec = specFor(cfg.exerciseId);
     this.side = cfg.side === 'bilateral' ? 'left' : cfg.side;
-    this.analyzer = new ExerciseAnalyzer(cfg);
     this.stabilizer = cfg.stabilizer === null ? null : new PoseStabilizer(cfg.stabilizer ?? DEFAULT_STABILIZER);
+    // The engine already gates reliability on the stabiliser's visibility threshold; the analyzer
+    // must not use a stricter one, or the angle is shown while repetitions are never counted.
+    this.analyzer = new ExerciseAnalyzer({ ...cfg, minVisibility: cfg.minVisibility ?? (this.stabilizer ? this.stabilizer.cfg.minVisibility : 0.5) });
     this.ready = cfg.requireStartPosition === false;
   }
 
@@ -230,8 +233,19 @@ export class ExerciseEngine {
     const progressNow = (measured! - this.def.restAngle) / (this.analyzer.targetAngle - this.def.restAngle);
     if (!this.ready) {
       const chainStill = chain.every((i) => stab.tracks[i]?.state !== 'moving' || !this.stabilizer);
-      this.readyCount = progressNow < 0.25 && chainStill ? this.readyCount + 1 : 0;
-      if (this.readyCount >= 10) {
+      // Textbook start (progress < 0.25) is confirmed after 10 still frames. A patient whose own
+      // resting angle is further away (e.g. extension deficit after TKA, 2D perspective) is accepted
+      // after ~1 s of stillness up to 45 % of the range, and that angle becomes the baseline.
+      this.readyCount = progressNow < 0.45 && chainStill ? this.readyCount + 1 : 0;
+      this.restSamples = this.readyCount ? [...this.restSamples.slice(-29), measured!] : [];
+      const spread = this.restSamples.length ? Math.max(...this.restSamples) - Math.min(...this.restSamples) : Infinity;
+      const okTextbook = progressNow < 0.25 && this.readyCount >= 10;
+      const okPersonal = this.readyCount >= 30 && spread < 6;
+      if (okTextbook || okPersonal) {
+        const sorted = [...this.restSamples].sort((a, b) => a - b);
+        const personal = sorted[sorted.length >> 1];
+        const personalProgress = (personal - this.def.restAngle) / (this.analyzer.targetAngle - this.def.restAngle);
+        if (personalProgress > 0.1) this.analyzer.setRestAngle(personal);
         this.ready = true;
         this.cues.push({ type: 'start_ok' });
         this.fb.offer('start_ok', `Başlangıç pozisyonu doğru. ${this.spec.cues.move(this.side)}`, 'guidance', t);

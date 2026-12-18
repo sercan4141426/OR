@@ -251,7 +251,7 @@ export function SessionV3(p: SessionV3Props) {
         distance: reason !== 'too_far' && reason !== 'too_close' && reason !== 'no_person',
         view: !!stabFrame && viewMatches(def, stabFrame),
         light: lumaRef.current >= 45,
-        start: f.angle !== null && progress < 0.25,
+        start: f.angle !== null && progress < 0.45, // same rule as the engine (patient-specific resting angle)
         still: false,
       };
       // view and light are advisory: a slightly rotated or dim scene can still be measured, and

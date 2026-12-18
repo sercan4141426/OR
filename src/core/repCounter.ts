@@ -69,6 +69,20 @@ export class RepCounter {
     }
   }
 
+  /**
+   * Use the patient's own resting angle (measured while still) instead of the textbook one.
+   * Only while at rest; must stay ≥ 5° away from the target.
+   */
+  setRestAngle(angle: number): boolean {
+    if (this.phase !== 'rest' || Math.abs(this.cfg.targetAngle - angle) < 5) return false;
+    this.cfg = { ...this.cfg, restAngle: angle };
+    return true;
+  }
+
+  get restAngle(): number {
+    return this.cfg.restAngle;
+  }
+
   get count(): number {
     return this.reps.length;
   }

@@ -118,6 +118,15 @@ export class ExerciseAnalyzer {
     return this.counter.count;
   }
 
+  /** Patient-specific resting angle (from the start-position check). */
+  setRestAngle(angle: number): boolean {
+    return this.counter.setRestAngle(angle);
+  }
+
+  get restAngle(): number {
+    return this.counter.restAngle;
+  }
+
   /** Flag an externally detected issue (e.g. stable limb moved) on the current repetition. */
   flagIssue(id: FormIssueId): void {
     this.counter.flag(id);
