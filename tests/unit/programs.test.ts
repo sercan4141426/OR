@@ -126,3 +126,27 @@ describe('demo data and doctor isolation', () => {
     expect(rows[0].best).not.toBeNull();
   });
 });
+
+import { templateWeeks as tw } from '../../src/core/programs/templates';
+describe('clinical review fixes (TASLAK – doktor onayı gerekir)', () => {
+  it('K1: meniscus repair keeps heel-slide limit ≤ 90° in weeks 1–6', () => {
+    const weeks = tw('acl', { surgeryDate: '2026-12-01', graft: 'hamstring', meniscusRepair: true });
+    for (const w of weeks.filter((x) => x.week <= 6)) {
+      const hs = w.exercises.find((e) => e.exerciseId === 'heel_slide');
+      if (hs) expect(hs.maxAngle).toBeLessThanOrEqual(90);
+      expect(w.romMax).toBeLessThanOrEqual(90);
+    }
+  });
+  it('K2: open-chain knee extension 90→45 is enforced as a limit where prescribed', () => {
+    const weeks = tw('acl', { surgeryDate: '2026-12-01', graft: 'hamstring', meniscusRepair: false });
+    const ke = weeks.flatMap((w) => w.exercises).filter((e) => e.exerciseId === 'knee_extension_seated' && (e.targetAngle ?? 0) >= 45);
+    expect(ke.length).toBeGreaterThan(0);
+    ke.forEach((e) => expect(e.minAngle).toBe(45));
+  });
+  it('K3: shoulder template has no active shoulder elevation in weeks 1–4', () => {
+    for (const w of tw('shoulder')) expect(w.exercises.some((e) => /shoulder_/.test(e.exerciseId))).toBe(false);
+  });
+  it('K5: "other" surgery gets no knee template', () => {
+    for (const w of tw('other')) expect(w.exercises).toHaveLength(0);
+  });
+});

@@ -6,6 +6,7 @@ import { weeklyRows } from '../../data/compare';
 import { EXERCISE_LIST, getExercise, isGuided, type ExerciseId } from '../../core/exercises';
 import { store } from '../appStore';
 import { fmtDate } from '../format';
+import { validateWeeks } from '../../core/programs/validate';
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 const numOrU = (v: string) => (v === '' ? undefined : Number(v));
@@ -37,8 +38,11 @@ export function ProgramEditor({ patient, doctorId }: { patient: Patient; doctorI
       setErr((e as Error).message);
     }
   };
+  const issues = weeks ? validateWeeks(weeks, prog.surgeryType) : [];
+  const blocking = issues.filter((i) => i.level === 'error');
   const save = () =>
     act(() => {
+      if (blocking.length) throw new Error('Kaydedilemedi: ' + blocking.map((i) => i.text).join(' '));
       const v = editProgram(store, prog.id, weeks!, note.trim() || undefined);
       setSelId(v.id);
       setWeeks(null);
@@ -127,6 +131,7 @@ export function ProgramEditor({ patient, doctorId }: { patient: Patient; doctorI
                     <div><label>Set</label><input type="number" value={e.sets} onChange={(ev) => updEx(wi, ei, { sets: Number(ev.target.value) })} /></div>
                     <div><label>Günde</label><input type="number" value={e.timesPerDay} onChange={(ev) => updEx(wi, ei, { timesPerDay: Number(ev.target.value) })} /></div>
                     <div><label>Hedef°</label><input type="number" disabled={g} value={e.targetAngle ?? ''} data-testid={`ex-target-${w.week}-${e.exerciseId}`} onChange={(ev) => updEx(wi, ei, { targetAngle: numOrU(ev.target.value) })} /></div>
+                    <div><label>Min°</label><input type="number" disabled={g} value={e.minAngle ?? ''} data-testid={`ex-min-${w.week}-${e.exerciseId}`} onChange={(ev) => updEx(wi, ei, { minAngle: numOrU(ev.target.value) })} /></div>
                     <div><label>Maks°</label><input type="number" disabled={g} value={e.maxAngle ?? ''} data-testid={`ex-max-${w.week}-${e.exerciseId}`} onChange={(ev) => updEx(wi, ei, { maxAngle: numOrU(ev.target.value) })} /></div>
                     <div><label>Bekleme sn</label><input type="number" value={e.holdSec ?? ''} onChange={(ev) => updEx(wi, ei, { holdSec: numOrU(ev.target.value) })} /></div>
                     <div><label>Süre sn</label><input type="number" value={e.durationSec ?? ''} onChange={(ev) => updEx(wi, ei, { durationSec: numOrU(ev.target.value) })} /></div>
@@ -164,9 +169,14 @@ export function ProgramEditor({ patient, doctorId }: { patient: Patient; doctorI
             <label>Değişiklik notu (hastaya bildirilir)</label>
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Örn. 2. hafta fleksiyon hedefi güncellendi" data-testid="change-note" />
           </div>
+          {issues.length > 0 && (
+            <ul className="program-issues" data-testid="program-issues">
+              {issues.map((i, k) => <li key={k} className={i.level}>{i.level === 'error' ? '⛔' : '⚠️'} {i.text}</li>)}
+            </ul>
+          )}
           <div className="row">
             <button className="ghost" onClick={() => setWeeks(null)}>Vazgeç</button>
-            <button className="primary" onClick={save} data-testid="save-program">Kaydet</button>
+            <button className="primary" onClick={save} disabled={blocking.length > 0} data-testid="save-program">Kaydet</button>
           </div>
           <p className="small muted">Onaylı/aktif bir program düzenlendiğinde yeni bir sürüm (taslak) oluşur; onaylayıp etkinleştirdiğinizde hastaya aktarılır ve bildirim gider.</p>
         </div>

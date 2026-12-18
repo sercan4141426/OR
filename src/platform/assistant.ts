@@ -180,6 +180,7 @@ class Assistant {
   /** Queue a message. Higher priority (lower number) interrupts lower priority speech. */
   say(m: Utter) {
     if (!this.active) return;
+    if (this.muted && (m.priority ?? 2) > 0) return;
     this.lastSayAt = performance.now();
     this.history.push({ text: m.text, priority: m.priority ?? 2, t: Date.now() });
     if (this.history.length > 50) this.history.splice(0, this.history.length - 50);
@@ -195,6 +196,14 @@ class Assistant {
     this.queue.push(item);
     this.queue.sort((a, b) => (a.priority ?? 2) - (b.priority ?? 2));
     if (!this.speaking) this.next();
+  }
+
+  /** Spoken output muted by the patient (safety messages, priority 0, are still spoken). */
+  muted = false;
+  mute(on: boolean) {
+    this.muted = on;
+    if (on) this.hush();
+    this.emit();
   }
 
   /** Stop talking now and drop the queue (barge-in when the patient starts to speak). */

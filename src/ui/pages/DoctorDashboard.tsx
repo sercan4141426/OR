@@ -23,6 +23,8 @@ export function DoctorDashboard() {
   const pending = patientsOf(store, doctorId, 'pending');
   const inbox = store.listDoctorInbox(doctorId);
   const unread = inbox.filter((m) => !m.read).length;
+  // symptom alerts raised by the assistant's safety flow, newest first, until acknowledged
+  const alerts = inbox.filter((m) => m.alert && !m.read);
 
   const onImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     let n = 0;
@@ -51,6 +53,18 @@ export function DoctorDashboard() {
         </div>
         <button className="ghost" onClick={() => { logoutDoctor(); go(''); }} data-testid="logout">Çıkış</button>
       </div>
+      {alerts.length > 0 && (
+        <div className="card alert-card" role="alert" data-testid="doctor-alerts">
+          <h2 style={{ marginTop: 0 }}>⚠️ Hasta bildirdiği belirtiler ({alerts.length})</h2>
+          {alerts.map((m) => (
+            <div key={m.id} className={`alert-item ${m.alert}`}>
+              <div className="meta"><a href={`#/doctor/patient/${m.patientId}`}>{store.getPatient(m.patientId)?.name ?? 'Hasta'}</a><span>{fmtDate(m.createdAt)}</span></div>
+              <div>{m.text}</div>
+              <button className="ghost small" onClick={() => store.markRead([m.id])} data-testid="ack-alert">Gördüm</button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="tabs">
         <button className={tab === 'patients' ? 'active' : ''} onClick={() => setTab('patients')}>Hastalarım ({patientsOf(store, doctorId, 'approved').length})</button>
         <button className={tab === 'requests' ? 'active' : ''} onClick={() => setTab('requests')} data-testid="tab-requests">Talepler{pending.length > 0 && <span className="count">{pending.length}</span>}</button>
@@ -88,11 +102,12 @@ export function DoctorDashboard() {
               const latest = latestProgram(store, p.id);
               const wk = prog ? effectiveWeek(prog, p.surgeryDate) : null;
               const last = sessions[0];
+              const pAlerts = alerts.filter((m) => m.patientId === p.id).length;
               return (
                 <li key={p.id}>
                   <a href={`#/doctor/patient/${p.id}`} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }} data-testid="patient-row">
                     <div className="row between">
-                      <strong>{p.name}</strong>
+                      <strong>{p.name}{pAlerts > 0 && <span className="badge bad" style={{ marginLeft: 6 }} data-testid="patient-alert-badge">⚠️ {pAlerts}</span>}</strong>
                       <span className={`badge ${adh === null ? '' : adh < 0.5 ? 'bad' : 'good'}`}>Uyum {pct(adh)}</span>
                     </div>
                     <div className="muted small">{p.surgeryType ? SURGERY_LABELS[p.surgeryType] : p.diagnosis} · {sideLabel(p.affectedSide)} · {calendarWeek(p.surgeryDate)}. hafta</div>
@@ -114,7 +129,7 @@ export function DoctorDashboard() {
           {inbox.length === 0 && <p className="muted">Bildirim yok.</p>}
           {inbox.map((m) => (
             <div key={m.id} className={`msg-item system ${m.read ? '' : 'unread'}`}>
-              <div className="meta"><span>Sistem bildirimi</span><span>{fmtDate(m.createdAt)}</span></div>
+              <div className="meta"><span>{m.alert ? '⚠️ Belirti bildirimi' : 'Sistem bildirimi'}</span><span>{fmtDate(m.createdAt)}</span></div>
               <div>{m.text}</div>
             </div>
           ))}

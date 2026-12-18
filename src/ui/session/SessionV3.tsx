@@ -9,16 +9,18 @@ import { CameraError, CameraPoseSource } from '../../pose/CameraPoseSource';
 import { SyntheticPoseSource } from '../../pose/SyntheticPoseSource';
 import { keepAwake, vibrate } from '../../platform';
 import { assistant } from '../../platform/assistant';
-import { COMMAND_HELP, type VoiceCommand } from '../../platform/voice';
 import { ReferencePanel } from '../reference/ReferencePanel';
 import { PainScale } from '../components/PainScale';
 import { LineChart } from '../components/LineChart';
-import { useVoiceCommands } from '../components/useVoiceCommands';
 import { RegionLabel } from '../components/BodyMap';
 import { VoiceAssistantControl } from '../components/VoiceAssistantControl';
 import { drawEngineFrame, landmarkBox, meanLuma } from './drawEngine';
 import { PipWindow } from './PipWindow';
 import { OverlayPredictor } from './overlayPredictor';
+import { AssistantDock } from '../components/AssistantDock';
+import type { DialogAction, DialogContext, DialogReply } from '../../core/dialog/answers';
+import { patientDialogBase } from '../dialogContext';
+import { reportSymptom } from '../../data/programs';
 import { store } from '../appStore';
 import { deg, pct, sideLabel } from '../format';
 
@@ -37,6 +39,9 @@ export interface SessionV3Props {
   surgeryLabel?: string;
   doctorNote?: string;
   onExit: () => void;
+  /** Voice/menu navigation between today's exercises (optional). */
+  onNext?: () => void;
+  onPrev?: () => void;
 }
 
 type Stage = 'setup' | 'calibration' | 'running' | 'done';
@@ -84,10 +89,11 @@ export function SessionV3(p: SessionV3Props) {
   const [stage, setStage] = useState<Stage>('setup');
   const [sourceKind, setSourceKind] = useState<'camera' | 'synthetic'>(import.meta.env.MODE === 'artifact' ? 'synthetic' : 'camera');
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
-  const [mic, setMic] = useState(false);
   const [faults, setFaults] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [safetyStop, setSafetyStop] = useState(false);
+  const [safetyStop, setSafetyStop] = useState<false | 'limit' | 'red_flag' | 'emergency'>(false);
+  const [demoSignal, setDemoSignal] = useState(0);
+  const [symptomNote, setSymptomNote] = useState('');
   const [painBefore, setPainBefore] = useState<number>();
   const [painAfter, setPainAfter] = useState<number>();
   const [note, setNote] = useState('');
@@ -265,7 +271,7 @@ export function SessionV3(p: SessionV3Props) {
       speak(coach.onCue(cue, t, { angle: f.angle, confidence: f.confidence, reliable: f.reliable }));
       if (cue.type === 'limit_critical') {
         setPause(true);
-        setSafetyStop(true);
+        setSafetyStop('limit');
       }
     }
     speak(coach.angleCallout(t, { angle: f.angle, confidence: f.confidence, reliable: f.reliable, moving: f.state === 'approaching' || f.state === 'holding' }));
@@ -380,22 +386,107 @@ export function SessionV3(p: SessionV3Props) {
     }
   };
 
-  const onCommand = (cmd: VoiceCommand) => {
-    if (stage === 'setup' && cmd === 'start') void begin();
-    else if (cmd === 'pause') {
-      setPause(true);
-      speak(coachRef.current?.stopped() ?? []);
-    } else if (cmd === 'resume' || (cmd === 'start' && paused)) {
-      setPause(false);
-      assistant.say({ text: 'Devam ediyoruz.', clips: ['resumed'], priority: 2 });
-    } else if (cmd === 'finish' && stage !== 'setup') finish();
-    else if (cmd === 'help') assistant.say({ text: COMMAND_HELP, priority: 2 });
+  // ---- conversational assistant (grounded in the approved programme + live measurement) ----
+  const dialogContext = (): DialogContext => {
+    const f = lastFrame.current;
+    const doneReps = hud.correct + hud.faulty;
+    const setIdx = Math.min(sets, Math.floor(doneReps / p.targetReps) + 1);
+    const spec = engineRef.current?.spec;
+    const lastIssue = hud.feedback.find((m) => m.level !== 'safety')?.text ?? null;
+    return {
+      ...patientDialogBase(p.patientId),
+      where: stage === 'running' || stage === 'calibration' ? 'exercise' : stage === 'done' ? 'done' : 'setup',
+      surgeryLabel: p.surgeryLabel,
+      week: p.week,
+      hasNext: p.onNext ? undefined : false,
+      hasPrev: p.onPrev ? undefined : false,
+      exercise: {
+        name: def.name,
+        instructions: def.instructions,
+        sideText: def.sideMode === 'bilateral' ? 'iki taraf' : sideLabel(p.side).toLocaleLowerCase('tr'),
+        targetAngle: p.targetAngle,
+        limitMax: p.maxAngle,
+        limitMin: p.minAngle,
+        reps: p.targetReps,
+        sets,
+        holdSec: def.holdSec,
+        angleNoun: def.angleLabel.toLocaleLowerCase('tr'),
+        moveCue: spec ? spec.cues.move(side) : def.instructions[0] ?? '',
+        stableCue: spec && spec.stableLandmarks(side).length ? spec.cues.stable(side) : null,
+        doctorNote: p.doctorNote,
+      },
+      progress: {
+        repsDone: doneReps - (setIdx - 1) * p.targetReps,
+        setNo: setIdx,
+        correct: hud.correct,
+        faulty: hud.faulty,
+        currentAngle: f?.reliable ? f.angle : null,
+        reliable: !!f?.reliable,
+        unreliableText: f?.reason ? UNRELIABLE_TEXT[f.reason] : null,
+        lastIssueText: lastIssue,
+        paused,
+      },
+    };
   };
-  const vc = useVoiceCommands(mic, onCommand);
+  const onDialogAction = (a: DialogAction, r: DialogReply) => {
+    if (r.alertDoctor && p.patientId) reportSymptom(store, p.patientId, a === 'emergency' ? 'emergency' : a === 'safety_stop' ? 'red_flag' : 'pain', r.alertDoctor.flag, r.alertDoctor.heard);
+    if (r.painScore !== undefined) {
+      setSymptomNote((n) => `${n}${n ? ' · ' : ''}Egzersiz sırasında ağrı ${r.painScore}/10`);
+      if (r.painScore >= 4 && p.patientId && !r.alertDoctor) reportSymptom(store, p.patientId, 'pain', `ağrı ${r.painScore}/10`, '(egzersiz sırasında asistana bildirildi)');
+    }
+    switch (a) {
+      case 'safety_stop':
+      case 'emergency':
+        setPause(true);
+        setSafetyStop(a === 'emergency' ? 'emergency' : 'red_flag');
+        setSymptomNote((n) => `${n}${n ? ' · ' : ''}${r.alertDoctor?.flag ?? 'belirti'} bildirildi`);
+        break;
+      case 'pause':
+      case 'rest':
+        setPause(true);
+        break;
+      case 'resume':
+        setPause(false);
+        break;
+      case 'start':
+        if (stage === 'setup') void begin();
+        else setPause(false);
+        break;
+      case 'finish':
+      case 'show_report':
+        if (stage !== 'setup' && stage !== 'done') finish();
+        break;
+      case 'show_demo':
+        setDemoSignal((n) => n + 1);
+        break;
+      case 'mute':
+        assistant.mute(true);
+        break;
+      case 'unmute':
+        assistant.mute(false);
+        break;
+      case 'next_exercise':
+        if (p.onNext) {
+          stop();
+          p.onNext();
+        }
+        break;
+      case 'prev_exercise':
+        if (p.onPrev) {
+          stop();
+          p.onPrev();
+        }
+        break;
+    }
+  };
+
 
   const save = () => {
     if (!summary || !p.patientId) return;
-    store.addSession({ patientId: p.patientId, assignmentId: p.assignmentId, exerciseId: p.exerciseId, startedAt: startedAt.current, endedAt: new Date().toISOString(), source: sourceKind, painBefore, painAfter, patientNote: note.trim() || undefined, summary });
+    store.addSession({ patientId: p.patientId, assignmentId: p.assignmentId, exerciseId: p.exerciseId, startedAt: startedAt.current, endedAt: new Date().toISOString(), source: sourceKind, painBefore, painAfter, patientNote: [note.trim(), symptomNote].filter(Boolean).join(' · ') || undefined, summary });
+    // K4: high pain after the session, or a clear increase, is sent to the treating doctor
+    if (painAfter !== undefined && (painAfter >= 7 || (painBefore !== undefined && painAfter - painBefore >= 3)))
+      reportSymptom(store, p.patientId, painAfter >= 7 ? 'red_flag' : 'pain', `seans sonrası ağrı ${painAfter}/10${painBefore !== undefined ? ` (önce ${painBefore}/10)` : ''}`, `${def.name} sonrası ağrı bildirimi`);
     setSaved(true);
   };
 
@@ -454,11 +545,11 @@ export function SessionV3(p: SessionV3Props) {
           {error && <p className="error" role="alert" data-testid="session-error">{error}</p>}
           <div className="row" style={{ marginTop: 12 }}>
             <button className="ghost" onClick={p.onExit}>Geri</button>
-            {vc.supported && <button className={`mic ${mic ? 'on' : ''}`} onClick={() => setMic(!mic)}>{mic ? '🎙️ Dinliyor' : '🎙️ Sesli komut'}</button>}
             <button className="primary big" style={{ flex: 1, width: 'auto' }} disabled={loading} onClick={begin} data-testid="start-session">{loading ? 'Yükleniyor…' : 'Başla'}</button>
           </div>
           {sourceKind === 'camera' && <p className="muted small" style={{ marginTop: 8 }}>Görüntüler yalnızca telefonunuzda işlenir; kaydedilmez ve gönderilmez.</p>}
         </div>
+        <AssistantDock context={dialogContext} onAction={onDialogAction} />
       </div>
     );
   }
@@ -482,7 +573,7 @@ export function SessionV3(p: SessionV3Props) {
         <div className="s3-stage" ref={stageEl} data-testid="camera-stage">
           <div ref={videoHost} style={{ position: 'absolute', inset: 0 }} />
           <canvas ref={canvasRef} data-testid="overlay" />
-          <PipWindow stage={stageEl} avoid={avoid} bottomInset={running ? 40 : 56} topInset={window.matchMedia?.('(max-height: 500px) and (orientation: landscape)').matches ? 48 : 0}>
+          <PipWindow showSignal={demoSignal} stage={stageEl} avoid={avoid} bottomInset={running ? 40 : 56} topInset={window.matchMedia?.('(max-height: 500px) and (orientation: landscape)').matches ? 48 : 0}>
             <ReferencePanel def={def} side={side} target={p.targetAngle} pip />
           </PipWindow>
           {loading && <div className="s2-center"><div className="hud-box">Kamera açılıyor…</div></div>}
@@ -502,16 +593,32 @@ export function SessionV3(p: SessionV3Props) {
           )}
           {running && !hud.reliable && hud.feedback.length === 0 && <div className="s3-feedback"><div>{hud.reason ? UNRELIABLE_TEXT[hud.reason as UnreliableReason] : 'Ölçüm güvenilir değil'}</div></div>}
           {hud.hint === 'far_side' && <div className="s3-feedback" data-testid="far-side-hint" style={{ top: running ? undefined : '3.2rem' }}><div className="warn">{FAR_SIDE_TEXT}</div></div>}
+          {!safetyStop && <AssistantDock overlay context={dialogContext} onAction={onDialogAction} />}
           {toast && <div className="s3-toast">{toast}</div>}
           {hud.dev && <div className="s3-dev" data-testid="dev-stats">{hud.dev}</div>}
           {paused && !safetyStop && <div className="s2-center"><div className="hud-box" style={{ fontSize: '1.2rem' }}>⏸ Duraklatıldı</div></div>}
           {safetyStop && (
             <div className="s3-modal" role="alertdialog" data-testid="safety-stop">
               <div>
-                <h2>Hareket sınırı aşıldı</h2>
-                <p>Doktorunuzun belirlediği sınırı aştınız. Dinlenin; ağrınız varsa egzersizi bırakıp doktorunuza haber verin.</p>
+                {safetyStop === 'limit' ? (
+                  <>
+                    <h2>Hareket sınırı aşıldı</h2>
+                    <p>Doktorunuzun belirlediği sınırı aştınız. Dinlenin; ağrınız varsa egzersizi bırakıp doktorunuza haber verin.</p>
+                  </>
+                ) : safetyStop === 'emergency' ? (
+                  <>
+                    <h2>Acil durum olabilir</h2>
+                    <p>Egzersiz durduruldu. <b>Hemen 112’yi arayın</b> ya da yanınızdakinden yardım isteyin. Doktorunuza bildirim gönderildi.</p>
+                    <a className="button primary big" href="tel:112" data-testid="call-112">📞 112’yi ara</a>
+                  </>
+                ) : (
+                  <>
+                    <h2>Egzersiz durduruldu</h2>
+                    <p>Bildirdiğiniz belirti nedeniyle egzersize devam etmeyin. Bugün doktorunuzla ya da kliniğinizle iletişime geçin. Doktorunuza bildirim gönderildi.</p>
+                  </>
+                )}
                 <div className="row" style={{ justifyContent: 'center' }}>
-                  <button onClick={() => { setSafetyStop(false); setPause(false); }}>Dinlendim, devam</button>
+                  {safetyStop === 'limit' && <button onClick={() => { setSafetyStop(false); setPause(false); }}>Dinlendim, devam</button>}
                   <button className="primary" onClick={finish}>Bitir</button>
                 </div>
               </div>

@@ -8,12 +8,14 @@ import { adherence, painTrend, romTrend, sessionsToday } from '../../data/analyt
 import { aclStatus } from '../../data/aclProgram';
 import { makeResults } from '../../data/transfer';
 import { shareOrDownload } from '../../platform';
-import { COMMAND_HELP, narrate, speak, type VoiceCommand } from '../../platform/voice';
+import { narrate } from '../../platform/voice';
 import { LineChart } from '../components/LineChart';
 import { BodyMap, RegionChips } from '../components/BodyMap';
 import { ExerciseCard } from '../components/ExerciseCard';
 import { AclHeader, Milestones, PhaseGoals } from '../components/AclPanels';
-import { useVoiceCommands } from '../components/useVoiceCommands';
+import { AssistantDock } from '../components/AssistantDock';
+import { patientDialogBase } from '../dialogContext';
+import { reportSymptom } from '../../data/programs';
 import { assistant } from '../../platform/assistant';
 import { syncAssignments } from '../../data/programs';
 import { ProgramWeekCard, PatientMessages } from '../components/ProgramCards';
@@ -27,7 +29,6 @@ export function PatientHome({ patientId }: { patientId: string }) {
   const [tab, setTab] = useState<'today' | 'progress' | 'history'>('today');
   const [region, setRegion] = useState<RegionId | null>(null);
   const [shareMsg, setShareMsg] = useState('');
-  const [mic, setMic] = useState(false);
   const patient = store.getPatient(patientId);
   const status = patient ? aclStatus(store, patient) : null;
   const assignments = patient ? store.listAssignments(patientId, true) : [];
@@ -47,13 +48,6 @@ export function PatientHome({ patientId }: { patientId: string }) {
     else if (assignments.length) lines.push('Bugünkü programınızı tamamladınız, tebrikler!');
     return lines;
   };
-  const onCommand = (cmd: VoiceCommand) => {
-    if (cmd === 'start' || cmd === 'next') {
-      if (next) go(`patient/${patientId}/exercise/${next.id}`);
-    } else if (cmd === 'repeat') narrate(briefing());
-    else if (cmd === 'help') speak(COMMAND_HELP, { interrupt: true, dedupeMs: 0 });
-  };
-  const vc = useVoiceCommands(mic, onCommand);
   useEffect(() => {
     if (patient) syncAssignments(store, patient.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,11 +112,19 @@ export function PatientHome({ patientId }: { patientId: string }) {
         {status ? <AclHeader patient={patient} status={status} /> : <p className="muted small">{patient.diagnosis}</p>}
         <div className="assistant" style={{ marginTop: 12 }}>
           <button className="primary" onClick={() => (assistant.active ? narrate(briefing()) : void assistant.activate().then((st) => (st === 'tts' || st === 'clips') && narrate(briefing())))} data-testid="assistant-brief">🔊 Sesli asistan: bugünüm</button>
-          {vc.supported && (
-            <button className={`mic ${mic ? 'on' : ''}`} onClick={() => setMic(!mic)}>{mic ? '🎙️ Dinliyor' : '🎙️ Sesli komut'}</button>
-          )}
         </div>
-        {mic && <p className="small muted" style={{ marginTop: 6 }}>“Başla” deyin: sıradaki egzersiz açılır. {COMMAND_HELP}</p>}
+        <AssistantDock
+          embedded
+          context={() => ({ ...patientDialogBase(patient.id), where: 'home', hasNext: !!next, hasPrev: false })}
+          onAction={(act, r) => {
+            if (r.alertDoctor) reportSymptom(store, patient.id, act === 'emergency' ? 'emergency' : 'red_flag', r.alertDoctor.flag, r.alertDoctor.heard);
+            else if (r.painScore !== undefined && r.painScore >= 4) reportSymptom(store, patient.id, 'pain', `ağrı ${r.painScore}/10`, '(ana ekranda asistana bildirildi)');
+            if ((act === 'start' || act === 'next_exercise') && next) go(`patient/${patient.id}/exercise/${next.id}`);
+            if (act === 'show_report') setTab('progress');
+            if (act === 'mute') assistant.mute(true);
+            if (act === 'unmute') assistant.mute(false);
+          }}
+        />
       </div>
 
       <PatientMessages patient={patient} />

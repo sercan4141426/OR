@@ -33,6 +33,8 @@ interface Props {
   onAction?: (a: DialogAction, reply: DialogReply) => void;
   /** Overlay style for the camera screen (compact, bottom-left). */
   overlay?: boolean;
+  /** Inside another card (no own card frame). */
+  embedded?: boolean;
 }
 
 const LISTEN_TEXT: Record<string, string> = {
@@ -44,7 +46,7 @@ const LISTEN_TEXT: Record<string, string> = {
   off: '',
 };
 
-export function AssistantDock({ context, onAction, overlay }: Props) {
+export function AssistantDock({ context, onAction, overlay, embedded }: Props) {
   const [open, setOpen] = useState(!overlay);
   const [typing, setTyping] = useState(false);
   const [text, setText] = useState('');
@@ -52,7 +54,7 @@ export function AssistantDock({ context, onAction, overlay }: Props) {
   const [busy, setBusy] = useState<'idle' | 'listening' | 'thinking'>('idle');
   const [handsFree, setHandsFree] = useState(false);
   const [listenState, setListenState] = useState<ListenState>('off');
-  const [last, setLast] = useState<{ q: string; a: string; urgent: boolean } | null>(null);
+  const [last, setLast] = useState<{ q: string; a: string; urgent: boolean; emergency?: boolean } | null>(null);
   const [err, setErr] = useState('');
   const cancelRef = useRef<() => void>(() => {});
   const ctxRef = useRef(context);
@@ -66,7 +68,7 @@ export function AssistantDock({ context, onAction, overlay }: Props) {
     const reply = answer(heard, ctxRef.current());
     const answerMs = Math.round(performance.now() - t0);
     const urgent = reply.action === 'safety_stop' || reply.action === 'emergency';
-    setLast({ q: heard, a: reply.text, urgent });
+    setLast({ q: heard, a: reply.text, urgent, emergency: reply.action === 'emergency' });
     const entry: DialogLogEntry = { heard, intent: reply.intent, reply: reply.text, via, answerMs };
     (window.__orthorehabDialog ??= []).push(entry);
     // act first (pause/stop must not wait for speech), then speak
@@ -148,7 +150,7 @@ export function AssistantDock({ context, onAction, overlay }: Props) {
   }, [last, overlay]);
 
   return (
-    <div className={`adock ${overlay ? 'adock-overlay' : 'card'}`} data-testid="assistant-dock">
+    <div className={`adock ${overlay ? 'adock-overlay' : embedded ? 'adock-embedded' : 'card'}`} data-testid="assistant-dock">
       {!overlay && (
         <div className="adock-head">
           <b>Asistana sorun</b>
@@ -159,6 +161,7 @@ export function AssistantDock({ context, onAction, overlay }: Props) {
         <div className={`adock-bubble ${last.urgent ? 'urgent' : ''}`} data-testid="assistant-answer" aria-live="assertive">
           <div className="q">Siz: {last.q}</div>
           <div className="a">{last.a}</div>
+          {last.emergency && <a className="adock-112" href="tel:112" data-testid="assistant-112">📞 112’yi ara</a>}
           {overlay && !last.urgent && <button className="x" aria-label="Kapat" onClick={() => setLast(null)}>×</button>}
         </div>
       )}

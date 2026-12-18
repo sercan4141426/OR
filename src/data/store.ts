@@ -124,6 +124,9 @@ export class DataStore {
       patients: this.data.patients.filter((p) => p.id !== id),
       assignments: this.data.assignments.filter((a) => a.patientId !== id),
       sessions: this.data.sessions.filter((s) => s.patientId !== id),
+      // full deletion (KVKK): programmes and all messages/notifications about the patient too
+      programs: (this.data.programs ?? []).filter((p) => p.patientId !== id),
+      messages: (this.data.messages ?? []).filter((m) => m.patientId !== id),
     };
     this.commit();
   }

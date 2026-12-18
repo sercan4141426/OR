@@ -129,7 +129,7 @@ export class VoiceCoach {
       case 'too_fast':
         return say('Hareketi biraz daha yavaş yapın.', ['slower'], 1, 'fast');
       case 'partial':
-        return say('Hareket yarıda kaldı. Ağrınız yoksa devam edebilirsiniz; zorlamayın.', ['partial', 'no_force'], 2, 'partial');
+        return say('Hareket yarıda kaldı. Zorlamayın; ağrı varsa durun ve dinlenin.', ['partial', 'no_force'], 2, 'partial');
       case 'hold_start':
         return [{ text: 'Tutun.', clips: ['hold'], priority: 2, key: 'hold' }];
       case 'hold_tick':

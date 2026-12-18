@@ -12,6 +12,11 @@ export function PatientExercise({ patientId, assignmentId }: { patientId: string
     return <div className="card"><p>Egzersiz bulunamadı.</p><button onClick={() => go(`patient/${patientId}`)}>Geri</button></div>;
   }
   const back = () => go(`patient/${patientId}`);
+  // today's exercises in programme order, for "sonraki / önceki egzersiz"
+  const list = store.listAssignments(patientId);
+  const i = list.findIndex((x) => x.id === a.id);
+  const onNext = i >= 0 && i < list.length - 1 ? () => go(`patient/${patientId}/exercise/${list[i + 1].id}`) : undefined;
+  const onPrev = i > 0 ? () => go(`patient/${patientId}/exercise/${list[i - 1].id}`) : undefined;
   const patient = store.getPatient(patientId);
   const prog = activeProgram(store, patientId);
   const plan = prog && a.programId === prog.id && patient ? effectiveWeek(prog, patient.surgeryDate).plan : null;
@@ -33,6 +38,9 @@ export function PatientExercise({ patientId, assignmentId }: { patientId: string
       surgeryLabel={patient?.surgeryType ? SURGERY_LABELS[patient.surgeryType] : undefined}
       doctorNote={[a.notes, plan?.doctorNotes && !plan.doctorNotes.startsWith('DEMO') ? plan.doctorNotes : ''].filter(Boolean).join(' ') || undefined}
       onExit={back}
+      onNext={onNext}
+      onPrev={onPrev}
+      key={a.id}
     />
   );
 }

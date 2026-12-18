@@ -64,24 +64,23 @@ function tha(): WeekPlan[] {
   );
 }
 
-/** Shoulder surgery – demo. */
+/**
+ * Shoulder surgery – demo. Conservative default (review K3): after rotator cuff repair active
+ * shoulder elevation is usually not allowed in the first ~6 weeks (sling + passive ROM by the
+ * therapist). The template therefore contains NO active shoulder elevation in weeks 1–4; the
+ * doctor adds shoulder exercises explicitly when the procedure allows it (e.g. arthroscopy
+ * without repair). TASLAK – doktor onayı gerekir.
+ */
 function shoulder(): WeekPlan[] {
   return [1, 2, 3, 4].map((n) =>
     week(n, {
-      targetFlexion: [0, 60 + n * 20],
-      targetAbduction: 45 + n * 15,
       romMin: 0,
-      romMax: 80 + n * 20,
-      exercises: [
-        ex('elbow_flexion', 10, 2, 2, { targetAngle: 120, maxAngle: 150 }),
-        ex('shoulder_flexion', 8, 2, 2, { targetAngle: 60 + n * 20, maxAngle: 80 + n * 20 }),
-        ex('shoulder_abduction', 8, 2, 2, { targetAngle: 45 + n * 15, maxAngle: 65 + n * 15 }),
-      ],
+      exercises: [ex('elbow_flexion', 10, 2, 2, { targetAngle: 120, maxAngle: 150 })],
       weightBearing: 'Ameliyatlı kolla yük taşımayın.',
-      allowed: 'Doktorun izin verdiği açıklık içinde aktif-yardımlı hareket.',
-      forbidden: 'Ani kaldırma, kolu arkaya zorlamak, ağırlık kaldırmak.',
-      doctorNotes: 'DEMO – klinik öneri değildir.',
-      nextCriteria: 'Hedef fleksiyon/abdüksiyon · ağrı ≤ 4/10',
+      allowed: 'Dirsek, el bileği ve el hareketleri. Omuz hareketleri yalnız doktor/fizyoterapistin belirlediği şekilde.',
+      forbidden: 'Aktif omuz kaldırma (doktor eklemedikçe), ani kaldırma, kolu arkaya zorlamak, ağırlık kaldırmak.',
+      doctorNotes: 'DEMO – klinik öneri değildir. Rotator cuff tamirinde ilk haftalarda aktif elevasyon genellikle kontrendikedir; omuz egzersizlerini prosedüre göre siz ekleyin.',
+      nextCriteria: 'Doktor muayenesi · ağrı ≤ 4/10',
     }),
   );
 }
@@ -89,18 +88,25 @@ function shoulder(): WeekPlan[] {
 function acl(info: AclInfo): WeekPlan[] {
   return [1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
     const rx = programForWeek(info, n - 0.5);
-    const flex = rx.find((r) => r.exerciseId === 'heel_slide')?.targetAngle ?? (n > 6 ? 130 : 120);
+    const rawFlex = rx.find((r) => r.exerciseId === 'heel_slide')?.targetAngle ?? (n > 6 ? 130 : 120);
+    // K1: meniscus repair – flexion limited to 90° for the first 6 weeks (the limit must not be
+    // looser than what the patient is told)
+    const repairLock = info.meniscusRepair && n <= 6;
+    const flex = repairLock ? Math.min(90, rawFlex) : rawFlex;
+    const flexMax = repairLock ? 90 : flex + 10;
     return week(n, {
       targetFlexion: [0, flex],
       targetExtension: 0,
       romMin: 0,
-      romMax: flex + 10,
+      romMax: flexMax,
       exercises: rx.map((r) => {
         const def = getExercise(r.exerciseId);
         const tracked = def.mode !== 'guided';
         return ex(r.exerciseId, r.targetReps, r.sets, r.timesPerDay, {
           targetAngle: tracked ? r.targetAngle ?? def.defaultTarget : undefined,
-          maxAngle: tracked && def.direction === 'increase' && r.exerciseId === 'heel_slide' ? flex + 10 : undefined,
+          maxAngle: tracked && def.direction === 'increase' && r.exerciseId === 'heel_slide' ? flexMax : undefined,
+          // K2: open-chain knee extension only 90°→45° before week 12 (graft protection)
+          minAngle: tracked && r.exerciseId === 'knee_extension_seated' && n < 12 && (r.targetAngle ?? 0) >= 45 ? 45 : undefined,
           notes: r.notes,
         });
       }),
@@ -124,6 +130,7 @@ export function templateWeeks(type: SurgeryType, acl_?: AclInfo): WeekPlan[] {
     case 'acl':
       return acl(acl_ ?? { surgeryDate: new Date().toISOString().slice(0, 10), graft: 'hamstring', meniscusRepair: false });
     default:
-      return tka().map((w) => ({ ...w, doctorNotes: 'DEMO – genel diz şablonu, düzenleyin.' }));
+      // K5: no limb-specific template for other surgeries – the doctor fills the programme
+      return [1, 2, 3, 4].map((n) => week(n, { exercises: [], weightBearing: '', allowed: '', forbidden: '', doctorNotes: 'Bu ameliyat türü için şablon yok: egzersizleri ve sınırları doktor belirlemelidir.', nextCriteria: '' }));
   }
 }
