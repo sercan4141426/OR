@@ -18,7 +18,7 @@ import { VoiceAssistantControl } from '../components/VoiceAssistantControl';
 import { drawEngineFrame, landmarkBox, meanLuma } from './drawEngine';
 import { PipWindow } from './PipWindow';
 import { OverlayPredictor } from './overlayPredictor';
-import { AssistantDock } from '../components/AssistantDock';
+import { AssistantDock, ConcernButton } from '../components/AssistantDock';
 import type { DialogAction, DialogContext, DialogReply } from '../../core/dialog/answers';
 import { patientDialogBase } from '../dialogContext';
 import { reportSymptom } from '../../data/programs';
@@ -96,6 +96,7 @@ export function SessionV3(p: SessionV3Props) {
   const [paused, setPaused] = useState(false);
   const [safetyStop, setSafetyStop] = useState<false | 'limit' | 'red_flag' | 'emergency'>(false);
   const [demoSignal, setDemoSignal] = useState(0);
+  const [confirmFinish, setConfirmFinish] = useState(false);
   const [symptomNote, setSymptomNote] = useState('');
   const [painBefore, setPainBefore] = useState<number>();
   const [painAfter, setPainAfter] = useState<number>();
@@ -404,6 +405,14 @@ export function SessionV3(p: SessionV3Props) {
     stageRef.current = 'done';
   };
 
+  /** Ask before ending an unfinished session (accidental ✕ / Bitir taps). */
+  const requestFinish = () => {
+    if (hud.correct + hud.faulty < totalReps && stageRef.current === 'running') {
+      setPause(true);
+      setConfirmFinish(true);
+    } else finish();
+  };
+
   const toggleFullscreen = async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -590,11 +599,12 @@ export function SessionV3(p: SessionV3Props) {
     return (
       <div className="s3" ref={rootRef} data-testid={running ? 'session-running' : 'session-calibration'}>
         <div className="s3-top">
-          <button onClick={finish} aria-label="Çık">✕</button>
+          <button onClick={() => requestFinish()} aria-label="Çık">✕</button>
           <span className="name">{def.shortName}</span>
           <span className="ang" data-testid="angle-bar">
             <b data-testid="angle">{hud.angle === null ? '–' : `${Math.round(hud.angle)}°`}</b> / {p.targetAngle}°
           </span>
+          <ConcernButton compact context={dialogContext} onAction={onDialogAction} />
           {document.fullscreenEnabled && <button onClick={toggleFullscreen} aria-label="Tam ekran" data-testid="fullscreen">{fullscreen ? '⤡' : '⛶'}</button>}
         </div>
         <div className="s3-stage" ref={stageEl} data-testid="camera-stage">
@@ -624,6 +634,18 @@ export function SessionV3(p: SessionV3Props) {
           {toast && <div className="s3-toast">{toast}</div>}
           {hud.dev && <div className="s3-dev" data-testid="dev-stats">{hud.dev}</div>}
           {paused && !safetyStop && <div className="s2-center"><div className="hud-box" style={{ fontSize: '1.2rem' }}>⏸ Duraklatıldı</div></div>}
+          {confirmFinish && (
+            <div className="s3-modal" role="alertdialog" data-testid="confirm-finish">
+              <div>
+                <h2>Egzersiz bitmedi</h2>
+                <p>{hud.correct + hud.faulty} / {totalReps} tekrar yaptınız. Şimdi bitirmek istiyor musunuz? Ağrı ya da yorgunluk varsa bitirmeniz doğru olur.</p>
+                <div className="row" style={{ justifyContent: 'center' }}>
+                  <button onClick={() => { setConfirmFinish(false); setPause(false); }}>Devam et</button>
+                  <button className="primary" onClick={() => { setConfirmFinish(false); finish(); }} data-testid="confirm-finish-yes">Bitir</button>
+                </div>
+              </div>
+            </div>
+          )}
           {safetyStop && (
             <div className="s3-modal" role="alertdialog" data-testid="safety-stop">
               <div>
@@ -660,7 +682,7 @@ export function SessionV3(p: SessionV3Props) {
           </div>
           <button onClick={() => (assistant.active ? assistant.disable() : void assistant.activate())} aria-label="Sesli asistan" data-testid="voice-toggle">{assistant.active ? '🔊' : '🔇'}</button>
           <button onClick={() => setPause(!paused)} aria-label={paused ? 'Devam' : 'Duraklat'}>{paused ? '▶' : '⏸'}</button>
-          <button className="primary" onClick={finish} data-testid="finish-session">Bitir</button>
+          <button className="primary" onClick={() => requestFinish()} data-testid="finish-session">Bitir</button>
         </div>
       </div>
     );

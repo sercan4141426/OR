@@ -193,3 +193,62 @@ export function AssistantDock({ context, onAction, overlay, embedded }: Props) {
     </div>
   );
 }
+
+const CONCERNS: { label: string; say: string; emergency?: boolean }[] = [
+  { label: 'Nefes darlığı / göğüs ağrısı', say: 'nefes alamıyorum göğsüm ağrıyor', emergency: true },
+  { label: 'Bayılacak gibiyim', say: 'bayılacak gibiyim', emergency: true },
+  { label: 'Düştüm', say: 'düştüm' },
+  { label: 'Baldırımda ağrı / şişlik', say: 'baldırım şişti ve ağrıyor' },
+  { label: 'Ameliyatlı bölgede şişlik / kızarıklık', say: 'ameliyat yeri şişti ve kızardı' },
+  { label: 'Yarada akıntı / açılma', say: 'yaramdan akıntı geliyor' },
+  { label: 'Ateş / titreme', say: 'ateşim var' },
+  { label: 'Uyuşma / his kaybı', say: 'ayağım uyuştu' },
+  { label: 'Şiddetli ağrı', say: 'çok şiddetli ağrım var' },
+  { label: 'Kopma / boşalma hissi', say: 'dizimde bir şey koptu' },
+];
+
+/**
+ * "⚠ Bir sorun var": symptom reporting that does not depend on speech. Every option runs through
+ * the same safety flow as the voice assistant (stop exercise, 112 for emergencies, doctor alert).
+ */
+export function ConcernButton({ context, onAction, compact }: { context: () => DialogContext; onAction?: (a: DialogAction, reply: DialogReply) => void; compact?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState<{ text: string; emergency: boolean } | null>(null);
+  const pick = (c: (typeof CONCERNS)[number]) => {
+    const reply = answer(c.say, context());
+    // the doctor sees the patient's choice, not the internal phrase
+    const r: DialogReply = reply.alertDoctor ? { ...reply, alertDoctor: { ...reply.alertDoctor, heard: `(Bir sorun var düğmesi) ${c.label}` } } : reply;
+    if (r.action) onAction?.(r.action, r);
+    if (assistant.active) assistant.say({ text: r.text, priority: 0, key: 'concern' });
+    (window.__orthorehabDialog ??= []).push({ heard: `[düğme] ${c.label}`, intent: r.intent, reply: r.text, via: 'text', answerMs: 0 });
+    setDone({ text: r.text, emergency: r.action === 'emergency' });
+  };
+  return (
+    <>
+      <button className={`concern-btn ${compact ? 'compact' : ''}`} onClick={() => { setDone(null); setOpen(true); }} data-testid="concern-button">⚠ {compact ? 'Sorun' : 'Bir sorun var'}</button>
+      {open && (
+        <div className="s3-modal concern-modal" role="dialog" aria-label="Bir sorun bildir" data-testid="concern-sheet">
+          <div>
+            {!done ? (
+              <>
+                <h2>Ne oldu?</h2>
+                <div className="concern-list">
+                  {CONCERNS.map((c) => (
+                    <button key={c.label} className={c.emergency ? 'danger' : ''} onClick={() => pick(c)} data-testid="concern-option">{c.label}</button>
+                  ))}
+                </div>
+                <button className="ghost" onClick={() => setOpen(false)}>Vazgeç</button>
+              </>
+            ) : (
+              <>
+                <p style={{ fontSize: '1.1rem' }}>{done.text}</p>
+                {done.emergency && <a className="button primary big" href="tel:112">📞 112’yi ara</a>}
+                <button onClick={() => setOpen(false)}>Kapat</button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

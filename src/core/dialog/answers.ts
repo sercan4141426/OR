@@ -10,7 +10,7 @@
  *  - red-flag symptoms stop the exercise and direct the patient to a health professional;
  *    emergencies direct to 112.
  */
-import { detectIntent, type CommandIntent, type IntentResult } from './intents';
+import { detectIntent, SYMPTOM_WORD, type CommandIntent, type IntentResult } from './intents';
 
 export interface DialogExercise {
   name: string;
@@ -235,9 +235,18 @@ export function answer(heard: string, c: DialogContext): DialogReply {
       return { intent: r.intent, text: `Merhaba${c.patientName ? ' ' + c.patientName : ''}. Size nasıl yardımcı olabilirim? Örneğin "kaç tekrarım kaldı" diye sorabilirsiniz.` };
     case 'thanks':
       return { intent: r.intent, text: 'Rica ederim. Kolay gelsin.' };
+    case 'return_to_activity':
+      return { intent: r.intent, text: `${NOT_DOCTOR} Koşu, spor, araç kullanma ya da işe dönüş gibi kararları ${DR(c)} muayene ve iyileşme durumunuza göre verir; ben bu konuda tarih veremem. Mesajlar bölümünden doktorunuza sorabilirsiniz.` };
     case 'who_are_you':
       return { intent: r.intent, text: `Ben OrthoRehab rehabilitasyon yardımcınızım. ${cap(DR(c))} onayladığı programı uygulamanıza yardım ederim. ${NOT_DOCTOR}` };
     default:
+      // safety fallback: a symptom-like sentence is never silently dropped
+      if (SYMPTOM_WORD.test(r.normalized))
+        return {
+          intent: 'unknown',
+          action: c.where === 'exercise' ? 'pause' : undefined,
+          text: 'Bir belirti bildirdiğinizi anladım ama tam anlayamadım. Egzersizi durdurun ve dinlenin. Belirti artıyorsa ya da yeni başladıysa bugün doktorunuzla iletişime geçin; "⚠ Bir sorun var" düğmesinden doktorunuza bildirebilirsiniz.',
+        };
       return { intent: 'unknown', text: 'Bunu anlayamadım. "Yardım" diyerek neler sorabileceğinizi öğrenebilirsiniz.' };
   }
 }

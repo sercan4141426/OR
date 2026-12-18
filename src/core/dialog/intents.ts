@@ -42,7 +42,8 @@ export type QuestionIntent =
   | 'new_exercise'
   | 'greeting'
   | 'thanks'
-  | 'who_are_you';
+  | 'who_are_you'
+  | 'return_to_activity';
 
 export type SafetyIntent = 'emergency' | 'red_flag';
 
@@ -80,6 +81,7 @@ const EMERGENCY: [string, RegExp][] = [
 const RED_FLAG: [string, RegExp][] = [
   ['düşme', /dustum|duserek|yere dus|kaydim dustum|dusme/],
   ['baldır ağrısı / şişliği', /baldir(im)?(da)? (agri|sis|sert|hassas|kizar)|baldirim (agriyor|sisti|sislik)|bacak arkas(i|im) (agri|sis)/],
+  ['şişlik ve kızarıklık', /(bacag|diz|ayag|baldir|kol|omuz|omz|kalca|bilek|ameliyat yeri)[a-z]* .*(sisti|sisiyor|sislik|kizardi|kizarik|kizariyor|morardi|sicak|sertlesti)/],
   ['ani / artan şişlik', /(cok|asiri|birden|ani|giderek) sis(ti|lik|iyor|kinlik)|sisligi? art|sislik artti|morardi/],
   ['yara sorunu', /yara(m|mdan|dan|da|mda)? .*(akinti|akiyor|kizar|acildi|iltihap|kotu koku|sicak)|dikis(ler)? (acildi|patladi)|irin/],
   ['ateş', /\bates(im)? (var|cikti|yukseldi)|atesim|titreme(m)? (var|nobet)/],
@@ -150,6 +152,15 @@ export function painScoreOf(ascii: string): number | undefined {
   return undefined;
 }
 
+/** Turkish question markers: such sentences are never executed as commands. */
+const QUESTION = /\b(mi|mı|mu|mü|miyim|miyiz|misin|musun|mıyım|muyum)\b|\b(ne zaman|nasil|neden|niye|kac|hangi|ne kadar)\b|\?/;
+/** Commands that change or end the session; harmless ones (pause, show demo, mute) are not gated. */
+const COMMAND_INTENTS = new Set(['start', 'resume', 'finish', 'next_exercise', 'prev_exercise', 'show_report']);
+/** Commands that change the session must be short imperative phrases (≤ 5 words). */
+const MAX_COMMAND_WORDS = 5;
+/** Symptom words: an unrecognised sentence containing them is not ignored (safety fallback). */
+export const SYMPTOM_WORD = /sis|kizar|morar|agri|aci|uyus|kanam|ates|nefes|dus(tum|me)|bayil|akinti|iltihap|sanci|zonk|sertles/;
+
 export function detectIntent(text: string): IntentResult {
   const { ascii } = normalize(text);
   const base = { normalized: ascii.trim() };
@@ -157,8 +168,15 @@ export function detectIntent(text: string): IntentResult {
   const painScore = painScoreOf(ascii);
   for (const [flag, re] of RED_FLAG) if (re.test(ascii)) return { ...base, intent: 'red_flag', kind: 'safety', flag, painScore };
   if (painScore !== undefined && painScore >= 7) return { ...base, intent: 'red_flag', kind: 'safety', flag: `ağrı ${painScore}/10`, painScore };
+  const isQuestion = QUESTION.test(normalize(text).tr) || QUESTION.test(ascii);
+  const words = ascii.trim().split(' ').filter(Boolean).length;
+  if (/(kos|spor|araba|arac kullan|ise don|ise basla|merdiven|yuzme|bisiklet|futbol|maca|antrenman|yuruyuse|seyahat)/.test(ascii) && (isQuestion || /ne zaman|zaman|ne vakit/.test(ascii)))
+    return { ...base, intent: 'return_to_activity', kind: 'question' };
   for (const [intent, res] of RULES) {
-    if (res.some((re) => re.test(ascii))) return { ...base, intent, kind: KIND[intent] ?? 'question', painScore };
+    if (!res.some((re) => re.test(ascii))) continue;
+    // a question that merely contains a command word ("ne zaman başlayabilirim?") is not a command
+    if (COMMAND_INTENTS.has(intent) && (isQuestion || words > MAX_COMMAND_WORDS)) continue;
+    return { ...base, intent, kind: KIND[intent] ?? 'question', painScore };
   }
   return { ...base, intent: 'unknown', kind: 'unknown' };
 }

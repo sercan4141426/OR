@@ -131,3 +131,30 @@ describe('grounded answers', () => {
     expect(painScoreOf(normalize('dizimi 90 derece büktüm').ascii)).toBeUndefined();
   });
 });
+
+describe('UX review regressions', () => {
+  it('a question containing "başla" never starts the session', () => {
+    for (const q of ['Koşuya ne zaman başlayabilirim?', 'koşuya ne zaman başlayabilirim', 'işe ne zaman başlarım', 'egzersize ne zaman başlamalıyım']) {
+      const r = answer(q, ex);
+      expect(r.action, q).toBeUndefined();
+    }
+    expect(answer('Koşuya ne zaman başlayabilirim?', ex).text).toMatch(/doktorunuz/);
+  });
+  it('a long sentence or question with "rapor"/"bitir" does not end the session', () => {
+    expect(answer('raporumda ne yazıyor acaba bana anlatır mısın', ex).action).toBeUndefined();
+    expect(answer('egzersizi ne zaman bitireceğim', ex).action).toBeUndefined();
+  });
+  it('short imperative commands still work', () => {
+    expect(answer('başlat', ex).action).toBe('start');
+    expect(answer('bitir', ex).action).toBe('finish');
+    expect(answer('raporumu göster', ex).action).toBe('show_report');
+  });
+  it('limb swelling + redness is a red flag', () => {
+    for (const q of ['bacağım şişti ve kızardı', 'dizim kızardı', 'ayağım morardı', 'ameliyat yeri sıcak ve şiş']) expect(detectIntent(q).intent, q).toBe('red_flag');
+  });
+  it('unrecognised symptom sentence is not dropped: pauses and advises', () => {
+    const r = answer('bir tuhaf sertleşme gibi bir şey var', ex);
+    expect(r.action).toBe('pause');
+    expect(r.text).toMatch(/doktorunuzla/);
+  });
+});

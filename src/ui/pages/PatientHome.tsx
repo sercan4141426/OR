@@ -13,7 +13,7 @@ import { LineChart } from '../components/LineChart';
 import { BodyMap, RegionChips } from '../components/BodyMap';
 import { ExerciseCard } from '../components/ExerciseCard';
 import { AclHeader, Milestones, PhaseGoals } from '../components/AclPanels';
-import { AssistantDock } from '../components/AssistantDock';
+import { AssistantDock, ConcernButton } from '../components/AssistantDock';
 import { patientDialogBase } from '../dialogContext';
 import { reportSymptom } from '../../data/programs';
 import { assistant } from '../../platform/assistant';
@@ -69,7 +69,10 @@ export function PatientHome({ patientId }: { patientId: string }) {
           <p className="muted small" style={{ margin: 0 }}>Merhaba,</p>
           <h1>{patient.name}</h1>
           {patient.status === 'pending' ? (
+            <>
             <p className="notice">⏳ Takip talebiniz doktorunuza iletildi. Doktorunuz onayladıktan sonra kişisel rehabilitasyon programınız burada başlayacak.</p>
+            <p className="small" data-testid="my-access-code">Erişim kodunuz: <b style={{ fontSize: '1.2rem', letterSpacing: 2 }}>{patient.accessCode}</b><br />Bu kodu not edin: başka cihazdan ya da tekrar girişte gerekir.</p>
+            </>
           ) : (
             <p className="notice warn">Takip talebiniz kabul edilmedi. Lütfen kliniğinizle iletişime geçin.</p>
           )}
@@ -125,6 +128,10 @@ export function PatientHome({ patientId }: { patientId: string }) {
             if (act === 'unmute') assistant.mute(false);
           }}
         />
+        <div className="row" style={{ marginTop: 8 }}>
+          <ConcernButton context={() => ({ ...patientDialogBase(patient.id), where: 'home', hasNext: !!next, hasPrev: false })} onAction={(act, r) => r.alertDoctor && reportSymptom(store, patient.id, act === 'emergency' ? 'emergency' : 'red_flag', r.alertDoctor.flag, r.alertDoctor.heard)} />
+          <span className="small muted" data-testid="my-access-code">Erişim kodunuz: <b>{patient.accessCode}</b> · başka cihazdan girmek için saklayın</span>
+        </div>
       </div>
 
       <PatientMessages patient={patient} />

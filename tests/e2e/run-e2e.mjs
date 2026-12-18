@@ -25,6 +25,13 @@ const browser = await chromium.launch({
   args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--enable-unsafe-swiftshader'],
 });
 const phone = devices['Pixel 7'];
+// "Bitir" asks for confirmation when the session is not complete
+const finishSession = async (page) => {
+  await page.getByTestId('finish-session').click();
+  const c = page.getByTestId('confirm-finish-yes');
+  if (await c.isVisible().catch(() => false)) await c.click();
+  else await c.click({ timeout: 1500 }).catch(() => {});
+};
 const results = [];
 async function test(name, fn) {
   const t0 = Date.now();
@@ -85,7 +92,7 @@ await test('library: anatomical regions filter and synthetic heel slide counts r
   await shot(page, '03-session-synthetic.png');
   const angle = await page.getByTestId('angle').textContent();
   assert.match(angle, /\d+°|–/);
-  await page.getByTestId('finish-session').click();
+  await finishSession(page);
   await page.getByTestId('session-summary').waitFor();
   const reps = await page.getByTestId('summary-reps').textContent();
   assert.ok(Number(reps.split('/')[0]) >= 2, 'summary reps ' + reps);
@@ -208,7 +215,7 @@ await test('V3-08/12/13/14 – patient sees the approved programme; voice assist
   await waitVoice(page, /Sağ bacağınızı yavaşça hareket ettirin/);
   await waitVoice(page, /Hedef açınıza ulaştınız/, 40000);
   await page.waitForFunction(() => Number(document.querySelector('[data-testid=rep-count]')?.textContent) >= 2, null, { timeout: 40000 });
-  await page.getByTestId('finish-session').click();
+  await finishSession(page);
   await page.getByTestId('save-session').click();
   await page.getByTestId('saved-ok').waitFor();
   shared = await ctx.storageState();
@@ -243,7 +250,7 @@ await test('V3-09/10/11 – live camera area dominates; small PiP reference; not
   await shot(page, '25-session-v3.png');
   const fb = await page.evaluate(() => { const f = document.querySelector('[data-testid=feedback]'); const st = document.querySelector('[data-testid=camera-stage]').getBoundingClientRect(); return f ? (f.getBoundingClientRect().height * f.getBoundingClientRect().width) / (st.width * st.height) : 0; });
   assert.ok(fb < 0.12, 'feedback strip small');
-  await page.getByTestId('finish-session').click();
+  await finishSession(page);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -307,7 +314,7 @@ await test('camera mode: real MediaPipe PoseLandmarker loads and runs on the (fa
   await page.waitForFunction(() => { const v = document.querySelector('[data-testid=camera-stage] video'); return v && v.readyState >= 2 && v.videoWidth > 0; }, null, { timeout: 30000 });
   await page.waitForFunction(() => /\d+ fps · [\d.]+ ms · (full|lite)\/(GPU|CPU)/.test(document.querySelector('[data-testid=dev-stats]')?.textContent ?? ''), null, { timeout: 60000 });
   assert.match(await page.getByTestId('check-todo').textContent(), /Kameranın karşısına geçin/);
-  await page.getByTestId('finish-session').click();
+  await finishSession(page);
   const relevant = errors.filter((e) => !/WebGL|GL_|gpu|OpenGL|INFO:|W0000|I0000/i.test(e));
   assert.deepEqual(relevant, []);
   await ctx.close();
@@ -331,7 +338,7 @@ await test('TEST 19 – reference animation plays while the camera analysis keep
   const before = Number(await page.getByTestId('rep-count').textContent());
   await page.waitForFunction((b) => Number(document.querySelector('[data-testid=rep-count]')?.textContent) > b, before, { timeout: 30000 });
   await shot(page, '13-split-screen.png');
-  await page.getByTestId('finish-session').click();
+  await finishSession(page);
   assert.deepEqual(errors.filter((e) => !/WebGL|GPU stall|GL_/i.test(e)), []);
   await ctx.close();
 });

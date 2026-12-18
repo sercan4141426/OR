@@ -68,6 +68,13 @@ const FAKE_SR = () => {
   window.webkitSpeechRecognition = FakeSR;
 };
 
+// "Bitir" asks for confirmation when the session is not complete
+const finishSession = async (page) => {
+  await page.getByTestId('finish-session').click();
+  const c = page.getByTestId('confirm-finish-yes');
+  if (await c.isVisible().catch(() => false)) await c.click();
+  else await c.click({ timeout: 1500 }).catch(() => {});
+};
 const results = [];
 async function test(id, name, fn, { manual } = {}) {
   const t0 = Date.now();
@@ -174,6 +181,7 @@ await test('TEST 02', 'Yeni hasta kaydı ve doktor seçimi', async () => {
   await page.getByTestId('consent').check();
   await page.getByTestId('register-submit').click();
   await page.getByTestId('patient-pending').waitFor();
+  assert.match(await page.getByTestId('my-access-code').textContent(), /Erişim kodunuz: [A-Z0-9]{6}/);
   patientId = page.url().split('/').pop();
   shared = await ctx.storageState();
   assert.deepEqual(errors, []);
@@ -281,7 +289,7 @@ await test('TEST 10', 'Hastanın doğru egzersiz yapması (sentetik hasta)', asy
   await shot(page, '10-exercise-running.png');
   assert.match(txt, /✔ [1-9]/);
   // save the session for TEST 19
-  await page.getByTestId('finish-session').click();
+  await finishSession(page);
   await page.getByTestId('save-session').click();
   await page.getByTestId('saved-ok').waitFor();
   shared = await ctx.storageState();
@@ -316,6 +324,9 @@ await test('TEST 14', 'Hastanın sesli asistana soru sorması (sahte konuşma ta
   answers.push(await ask(page, 'Dizimi kaç derece bükmeliyim?', /70 derece.*80 dereceyi geçmeyin/));
   answers.push(await ask(page, 'Kaç tekrar yapmam gerekiyor', /tekrar istedi/));
   answers.push(await ask(page, 'Doktorum bana hangi egzersizleri verdi', /egzersiz verdi/));
+  // a question containing "başla" must not start the camera session (UX review, critical)
+  answers.push(await ask(page, 'Koşuya ne zaman başlayabilirim?', /doktorunuz/));
+  assert.equal(await page.getByTestId('start-session').count(), 1, 'still on the setup screen');
   // typed alternative (no microphone)
   await page.getByTestId('assistant-type-toggle').first().click();
   await page.getByTestId('assistant-input').fill('ilaç alabilir miyim');
@@ -326,7 +337,7 @@ await test('TEST 14', 'Hastanın sesli asistana soru sorması (sahte konuşma ta
   assert.deepEqual(errors, []);
   await ctx.close();
   const ms = log.map((x) => x.answerMs);
-  return `5/5 soru doğru cevaplandı; cevap hazırlama süresi ${Math.min(...ms)}–${Math.max(...ms)} ms`;
+  return `6/6 soru doğru cevaplandı ("koşuya ne zaman başlayabilirim" oturumu başlatmadı); cevap hazırlama süresi ${Math.min(...ms)}–${Math.max(...ms)} ms`;
 }, { manual: 'gerçek Türkçe konuşma tanıma doğruluğu (gürültü, aksan, yaşlı ses)' });
 
 await test('TEST 15', 'Sesli asistanın cevap vermesi (ses çıkışı kuyruğa giriyor)', async () => {
@@ -377,6 +388,11 @@ await test('TEST 18', 'Hastanın ağrı / kırmızı bayrak bildirmesi', async (
   await page.getByTestId('safety-stop').waitFor({ timeout: 10000 });
   assert.match(await page.getByTestId('safety-stop').textContent(), /Egzersiz durduruldu/);
   await shot(page, '18-red-flag.png');
+  // speech-independent reporting: "⚠ Bir sorun var" on the home screen
+  await page.goto(BASE + `#/patient/${patientId}`);
+  await page.getByTestId('concern-button').first().click();
+  await page.getByTestId('concern-option').filter({ hasText: 'Ateş' }).click();
+  await page.getByText(/Doktorunuza bildirim gönderildi/).first().waitFor();
   shared = await ctx.storageState();
   await ctx.close();
   // the treating doctor sees the alert, another doctor does not
@@ -387,6 +403,7 @@ await test('TEST 18', 'Hastanın ağrı / kırmızı bayrak bildirmesi', async (
   await d.page.getByTestId('doc-login-submit').click();
   await d.page.getByTestId('doctor-alerts').waitFor();
   assert.match(await d.page.getByTestId('doctor-alerts').textContent(), /baldırım şişti/);
+  assert.match(await d.page.getByTestId('doctor-alerts').textContent(), /Bir sorun var düğmesi\) Ateş/);
   await shot(d.page, '18-doctor-alert.png');
   await d.page.getByTestId('logout').click();
   await d.page.goto(BASE + '#/doctor');
@@ -394,7 +411,7 @@ await test('TEST 18', 'Hastanın ağrı / kırmızı bayrak bildirmesi', async (
   assert.equal(await d.page.getByTestId('doctor-alerts').count(), 0);
   assert.deepEqual([...errors, ...d.errors], []);
   await d.ctx.close();
-  return 'ağrı → puan istendi + duraklatıldı; kırmızı bayrak → durdurma + yalnız tedavi eden doktora uyarı';
+  return 'ağrı → puan istendi + duraklatıldı; kırmızı bayrak (ses ve ⚠ düğmesi) → durdurma + yalnız tedavi eden doktora uyarı';
 });
 
 await test('TEST 19', 'Egzersiz raporunun doktor paneline ulaşması', async () => {
@@ -498,7 +515,7 @@ await test('TEST 25', 'Egzersiz sırasında bağlantının kesilmesi', async () 
   await page.getByTestId('session-running').waitFor({ timeout: 20000 });
   await ctx.setOffline(true);
   await page.waitForFunction(() => Number(document.querySelector('[data-testid=rep-count]')?.textContent) >= 1, null, { timeout: 40000 });
-  await page.getByTestId('finish-session').click();
+  await finishSession(page);
   await page.getByTestId('save-session').click();
   await page.getByTestId('saved-ok').waitFor();
   await ctx.setOffline(false);
