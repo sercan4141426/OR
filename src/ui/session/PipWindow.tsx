@@ -11,6 +11,8 @@ interface Props {
   avoid: { x: number; y: number; w: number; h: number } | null;
   bottomInset: number;
   topInset?: number;
+  /** Changing this number re-opens the window enlarged ("tekrar göster" voice command). */
+  showSignal?: number;
 }
 
 /**
@@ -18,7 +20,7 @@ interface Props {
  * resized (S/M/L), hidden and dragged. If it would cover the tracked limb it moves to another
  * corner automatically (unless the user moved it during the last seconds).
  */
-export function PipWindow({ children, stage, avoid, bottomInset, topInset = 0 }: Props) {
+export function PipWindow({ children, stage, avoid, bottomInset, topInset = 0, showSignal = 0 }: Props) {
   const [size, setSize] = useState<PipSize>('s');
   const [hidden, setHidden] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
@@ -26,6 +28,12 @@ export function PipWindow({ children, stage, avoid, bottomInset, topInset = 0 }:
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const lastManual = useRef(0);
   const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showSignal) return;
+    setHidden(false);
+    setSize('l');
+    lastManual.current = Date.now();
+  }, [showSignal]);
 
   const dims = () => {
     const st = stage.current;

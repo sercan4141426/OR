@@ -238,3 +238,14 @@ export const MESSAGE_TEMPLATES = [
   'Yeni egzersiz programınız hazır.',
   'Kontrol randevusu planlayın.',
 ];
+
+/**
+ * Safety flow: a symptom the patient reported to the assistant (red flag, emergency or pain ≥ 4)
+ * is sent to the treating doctor as a highlighted alert. The words heard are quoted verbatim.
+ */
+export function reportSymptom(store: DataStore, patientId: string, severity: 'emergency' | 'red_flag' | 'pain', flag: string, heard: string) {
+  const p = store.getPatient(patientId);
+  if (!p?.doctorId) return null;
+  const label = severity === 'emergency' ? 'ACİL belirti' : severity === 'red_flag' ? 'Uyarı belirtisi' : 'Ağrı bildirimi';
+  return store.addMessage({ patientId, doctorId: p.doctorId, from: 'system', to: 'doctor', alert: severity, text: `${label} (${p.name}): ${flag}. Hastanın sözleri: “${heard}”. Egzersiz durduruldu.` });
+}

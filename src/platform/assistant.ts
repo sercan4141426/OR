@@ -48,6 +48,9 @@ class Assistant {
   private clipBase = '';
   /** Last spoken messages (for the in-app history and automated tests). */
   history: { text: string; priority: number; t: number }[] = [];
+  /** performance.now() of the last say() and of the moment audio actually started (latency metric). */
+  lastSayAt = 0;
+  lastStartAt = 0;
 
   constructor() {
     try {
@@ -177,6 +180,7 @@ class Assistant {
   /** Queue a message. Higher priority (lower number) interrupts lower priority speech. */
   say(m: Utter) {
     if (!this.active) return;
+    this.lastSayAt = performance.now();
     this.history.push({ text: m.text, priority: m.priority ?? 2, t: Date.now() });
     if (this.history.length > 50) this.history.splice(0, this.history.length - 50);
     const item = { ...m, priority: m.priority ?? 2, t: Date.now() };
@@ -191,6 +195,16 @@ class Assistant {
     this.queue.push(item);
     this.queue.sort((a, b) => (a.priority ?? 2) - (b.priority ?? 2));
     if (!this.speaking) this.next();
+  }
+
+  /** Stop talking now and drop the queue (barge-in when the patient starts to speak). */
+  hush() {
+    this.queue = [];
+    if (this.speaking) {
+      if (this.state === 'tts') window.speechSynthesis?.cancel();
+      else this.audio?.pause();
+      this.speaking = null;
+    }
   }
 
   get isSpeaking() {
@@ -218,6 +232,9 @@ class Assistant {
       const u = this.utterance(m.text);
       u.onend = finish;
       u.onerror = finish;
+      u.onstart = () => {
+        this.lastStartAt = performance.now();
+      };
       window.speechSynthesis.speak(u);
       // Chrome stops long speech after ~15 s: keep the engine alive
       clearInterval(this.keepAlive);
@@ -240,7 +257,12 @@ class Assistant {
         a.src = this.clipBase + clips[i++] + '.mp3';
         a.onended = playNext;
         a.onerror = playNext;
-        void a.play().catch(finish);
+        void a
+          .play()
+          .then(() => {
+            if (i === 1) this.lastStartAt = performance.now();
+          })
+          .catch(finish);
       };
       playNext();
     }

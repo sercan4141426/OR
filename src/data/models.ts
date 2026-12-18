@@ -148,6 +148,8 @@ export interface Message {
   read: boolean;
   /** Who should see it. */
   to: 'patient' | 'doctor';
+  /** Patient-reported symptom alert raised by the assistant's safety flow. */
+  alert?: 'emergency' | 'red_flag' | 'pain';
 }
 
 export interface SessionRecord {
