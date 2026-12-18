@@ -48,3 +48,13 @@ describe('symptom alerts and deletion', () => {
     expect(s.listPrograms(p.id)).toHaveLength(0);
   });
 });
+
+import { buildGuidedPlan } from '../../src/core/guided';
+import { getExercise, EXERCISE_LIST } from '../../src/core/exercises';
+describe('doctor-prescribed hold reaches the exercise (physio review gap 1)', () => {
+  it('guided plan uses the doctor hold instead of the default', () => {
+    const def = EXERCISE_LIST.find((d) => d.guided)!;
+    const plan = buildGuidedPlan(getExercise(def.id), 2, 1, 30, 300);
+    expect(plan.filter((s) => s.kind === 'hold').every((s) => s.durationSec === 300)).toBe(true);
+  });
+});

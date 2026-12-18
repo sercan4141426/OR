@@ -33,6 +33,8 @@ export interface SessionV3Props {
   sets?: number;
   patientId?: string;
   assignmentId?: string;
+  /** Doctor-prescribed hold at the target (s). */
+  holdSec?: number;
   /** Doctor safety limits (independent of the target). */
   maxAngle?: number;
   minAngle?: number;
@@ -326,7 +328,7 @@ export function SessionV3(p: SessionV3Props) {
   const begin = async () => {
     setError(null);
     setLoading(true);
-    const eng = new ExerciseEngine({ exerciseId: p.exerciseId, side: p.side, targetAngle: p.targetAngle, targetReps: totalReps, limitMax: p.maxAngle, limitMin: p.minAngle });
+    const eng = new ExerciseEngine({ exerciseId: p.exerciseId, side: p.side, targetAngle: p.targetAngle, targetReps: totalReps, limitMax: p.maxAngle, limitMin: p.minAngle, holdSec: p.holdSec });
     engineRef.current = eng;
     coachRef.current = new VoiceCoach({
       exerciseId: p.exerciseId,
@@ -434,7 +436,7 @@ export function SessionV3(p: SessionV3Props) {
         limitMin: p.minAngle,
         reps: p.targetReps,
         sets,
-        holdSec: def.holdSec,
+        holdSec: p.holdSec ?? def.holdSec,
         angleNoun: def.angleLabel.toLocaleLowerCase('tr'),
         moveCue: spec ? spec.cues.move(side) : def.instructions[0] ?? '',
         stableCue: spec && spec.stableLandmarks(side).length ? spec.cues.stable(side) : null,
@@ -652,9 +654,9 @@ export function SessionV3(p: SessionV3Props) {
         </div>
         <div className="s3-bottom">
           <div className="cnt">
-            <b data-testid="rep-count">{done}</b> / {totalReps} tekrar <small>✔ {hud.correct} · ✖ {hud.faulty}</small>
+            <b data-testid="rep-count">{done}</b> / {totalReps} tekrar <small>✔ {hud.correct} · ✖ {hud.faulty}{done > 0 && <> · doğruluk <b data-testid="accuracy">%{Math.round((100 * hud.correct) / done)}</b></>}</small>
             <br />
-            <small>Set {setNo}/{sets} · ⏱ {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</small>
+            <small>Set {setNo}/{sets} · kalan {Math.max(0, totalReps - done)} tekrar · ⏱ {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}{assistant.muted ? ' · 🔇' : ''}</small>
           </div>
           <button onClick={() => (assistant.active ? assistant.disable() : void assistant.activate())} aria-label="Sesli asistan" data-testid="voice-toggle">{assistant.active ? '🔊' : '🔇'}</button>
           <button onClick={() => setPause(!paused)} aria-label={paused ? 'Devam' : 'Duraklat'}>{paused ? '▶' : '⏸'}</button>

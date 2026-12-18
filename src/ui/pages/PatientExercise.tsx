@@ -21,7 +21,7 @@ export function PatientExercise({ patientId, assignmentId }: { patientId: string
   const prog = activeProgram(store, patientId);
   const plan = prog && a.programId === prog.id && patient ? effectiveWeek(prog, patient.surgeryDate).plan : null;
   if (isGuided(getExercise(a.exerciseId))) {
-    return <GuidedSession exerciseId={a.exerciseId} side={a.side} targetReps={a.targetReps} sets={a.sets} patientId={patientId} assignmentId={a.id} onExit={back} />;
+    return <GuidedSession exerciseId={a.exerciseId} side={a.side} targetReps={a.targetReps} sets={a.sets} patientId={patientId} assignmentId={a.id} holdSec={a.durationSec ?? a.holdSec} onExit={back} />;
   }
   return (
     <ExerciseSession
@@ -33,6 +33,7 @@ export function PatientExercise({ patientId, assignmentId }: { patientId: string
       patientId={patientId}
       assignmentId={a.id}
       maxAngle={a.maxAngle}
+      holdSec={a.holdSec}
       minAngle={a.minAngle}
       week={a.week}
       surgeryLabel={patient?.surgeryType ? SURGERY_LABELS[patient.surgeryType] : undefined}

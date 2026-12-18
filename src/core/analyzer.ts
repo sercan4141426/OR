@@ -13,6 +13,8 @@ export interface AnalyzerConfig {
   minVisibility?: number;
   /** Consecutive frames an issue must persist before it is reported. */
   issuePersistFrames?: number;
+  /** Doctor-prescribed hold time (s) at the target; overrides the exercise default. */
+  holdSec?: number;
   /** Disable smoothing (useful for diagnostics). */
   smoothing?: boolean;
 }
@@ -194,7 +196,7 @@ export class ExerciseAnalyzer {
     }
     if (upd.phase === 'rest') this.targetAnnounced = false;
     // End-range hold counting (e.g. "hold for 3 seconds")
-    const holdSec = this.def.holdSec ?? 0;
+    const holdSec = this.cfg.holdSec ?? this.def.holdSec ?? 0;
     if (holdSec > 0) {
       const inHold = upd.phase !== 'rest' && upd.progress >= 0.85;
       if (inHold && this.holdStart === null && !this.holdDone) {

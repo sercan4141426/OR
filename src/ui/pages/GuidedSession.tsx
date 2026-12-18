@@ -19,6 +19,8 @@ interface Props {
   sets?: number;
   patientId?: string;
   assignmentId?: string;
+  /** Doctor-prescribed hold per repetition (or total duration for a single hold), seconds. */
+  holdSec?: number;
   onExit: () => void;
 }
 
@@ -29,7 +31,8 @@ export function GuidedSession(p: Props) {
   const def = getExercise(p.exerciseId);
   const side = p.side === 'left' ? 'left' : 'right';
   const sets = Math.max(1, p.sets ?? 1);
-  const plan = useMemo(() => buildGuidedPlan(def, p.targetReps, sets), [def, p.targetReps, sets]);
+  const hold = p.holdSec && p.holdSec > 0 ? p.holdSec : def.guided!.holdSec;
+  const plan = useMemo(() => buildGuidedPlan(def, p.targetReps, sets, 30, hold), [def, p.targetReps, sets, hold]);
   const [stage, setStage] = useState<Stage>('setup');
   const [voice] = useState(true);
   const [mic, setMic] = useState(false);
@@ -158,7 +161,7 @@ export function GuidedSession(p: Props) {
         <div className="card">
           <div className="kpis">
             <div className="kpi"><div className="v">{p.targetReps}{sets > 1 ? ` × ${sets}` : ''}</div><div className="l">Tekrar × set</div></div>
-            <div className="kpi"><div className="v">{def.guided!.holdSec} sn</div><div className="l">Her tekrar</div></div>
+            <div className="kpi"><div className="v">{hold} sn</div><div className="l">Her tekrar</div></div>
             <div className="kpi"><div className="v">⏱ 🔊</div><div className="l">Sesli zamanlayıcı</div></div>
           </div>
           {p.patientId && <div style={{ marginTop: 12 }}><PainScale label="Egzersiz öncesi ağrınız (0-10)" value={painBefore} onChange={setPainBefore} /></div>}

@@ -19,9 +19,11 @@ export interface GuidedStep {
   countdown: boolean;
 }
 
-export function buildGuidedPlan(def: ExerciseDef, reps: number, sets: number, setRestSec = 30): GuidedStep[] {
-  const g = def.guided;
-  if (!g) throw new Error(`${def.id} sesli rehberli bir egzersiz değil`);
+export function buildGuidedPlan(def: ExerciseDef, reps: number, sets: number, setRestSec = 30, holdOverride?: number): GuidedStep[] {
+  const base = def.guided;
+  if (!base) throw new Error(`${def.id} sesli rehberli bir egzersiz değil`);
+  // the doctor's prescribed hold/duration wins over the exercise default
+  const g = holdOverride && holdOverride > 0 ? { ...base, holdSec: holdOverride } : base;
   const steps: GuidedStep[] = [
     { kind: 'prepare', durationSec: 5, set: 1, rep: 0, say: `${def.shortName}. Başlangıç pozisyonunu alın. ${sets > 1 ? `${sets} set, her sette ` : ''}${reps} tekrar yapacağız.`, countdown: false },
   ];
