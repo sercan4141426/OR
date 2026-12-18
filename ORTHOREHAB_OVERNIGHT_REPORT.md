@@ -31,7 +31,7 @@ Canlı demo (`/OR/`) ve v3 önizleme (`/OR/v3/`) **değiştirilmedi**. Onayını
 | Bilgisayarlı görü (araştırma) | docs/MODEL_COMPARISON.md | Tamamlandı |
 | Sesli asistan, performans, QA, proje lideri | Bu rollerin işini ana oturum yürüttü: VOICE_ASSISTANT_REPORT, PERFORMANCE_REPORT, COMPUTER_VISION_REPORT, TEST_RESULTS, BUG_TRACKER, ROADMAP | Tamamlandı |
 
-Ajanların bulduğu kritik sorunlar raporda kalmadı, düzeltildi: BUG_TRACKER.md'de **28 madde ✅**, 7 madde 🟡.
+Ajanların bulduğu kritik sorunlar raporda kalmadı, düzeltildi: BUG_TRACKER.md: **23 madde ✅ düzeltildi, 6 madde 🟡 kısmen, 19 madde ⬜ açık**.
 
 ## 3. Önce / sonra ölçümleri
 Ölçüm ortamı: bulut sunucusunda headless Chromium, sahte kamera, yazılımsal GPU (SwiftShader). **Gerçek telefon değildir.** Mutlak değerler cihaz performansını göstermez; karşılaştırma içindir.
