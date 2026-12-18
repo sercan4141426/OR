@@ -28,7 +28,7 @@ describe('programme validation', () => {
 describe('symptom alerts and deletion', () => {
   const setup = () => {
     const s = new DataStore(new MemoryBackend());
-    const p = registerPatient(s, { name: 'Test Hasta', age: 60, surgeryType: 'tka', surgeryDate: '2026-12-01', affectedSide: 'right', doctorId: 'dr-sercan' });
+    const p = registerPatient(s, { name: 'Test Hasta', age: 60, surgeryType: 'tka', surgeryDate: '2026-12-01', side: 'right', doctorId: 'dr-sercan' });
     setPatientDecision(s, p.id, 'approved');
     return { s, p };
   };
