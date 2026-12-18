@@ -1,5 +1,11 @@
 # PROJECT_STATUS – OrthoRehab AI
 
+## v4 gece çalışması (18.12.2026) – `claude/v4-overnight`
+- Durum ve ölçümler: ORTHOREHAB_OVERNIGHT_REPORT.md. Açık işler: BUG_TRACKER.md, ROADMAP.md.
+- Kararlı başlangıç noktası: `checkpoint-v3-stable-2026-12-17` etiketi. Canlı demo ve v3 önizleme değişmedi.
+- Testler: 243 birim, 14 E2E, TEST 01–25 (25/25 otomatik; 12'si gerçek cihazda ayrıca doğrulanmalı).
+- Kaldığım yer: v4 önizleme yayını kullanıcı onayı bekliyor (varsayılan dal iş akışı değişikliği gerekir). Sonraki adım: gerçek cihaz ölçümleri (ROADMAP Faz 1).
+
 ## v3 (17.12.2026) – `claude/v3-doctor-integration`
 - Önizleme: https://sercan4141426.github.io/OR/v3/ (varsayılan daldaki iş akışı v3 dalını /v3/ altında derler; 6 saatte bir ve varsayılan dala her gönderimde yenilenir).
 - Tamamlandı: kamera öncelikli ekran + PiP, sesli asistan (doğrulamalı etkinleştirme, Türkçe yedek ses dosyaları), iki demo doktor, hasta kaydı/onayı, sürümlü programlar ve onay akışı, haftalık hedefler ve güvenlik sınırları, programa bağlı sesli koç, hedef/gerçekleşen grafiği, mesajlaşma. Ayrıntı: RAPOR_V3.md.

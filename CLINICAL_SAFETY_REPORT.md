@@ -259,3 +259,22 @@ Uygulamada "Araştırma prototipi – Klinik validasyon tamamlanmamıştır" roz
 Uygulama bir **araştırma/demo prototipi** olarak tasarım tercihleri açısından bilinçli: veri cihazda kalıyor, kamera görüntüsü kod okumasına göre cihazdan çıkmıyor, koç kural tabanlı ve doktor onay durum makinesi mevcut. Ancak **gerçek hasta verisiyle kullanıma uygun değildir**: kimlik doğrulama yok, sağlık verisi şifresiz saklanıyor ve imzasız/şifresiz bağlantılarla taşınıyor, bağlantı yolu doktor onayını atlatabiliyor, acil durum/kırmızı bayrak akışı yok ve rıza/silme süreçleri eksik. Ürün büyük olasılıkla tıbbi cihaz yazılımı kapsamındadır; ticarileşme öncesinde IEC 62304 / ISO 14971 / ISO 13485 süreçleri ve klinik validasyon zorunlu görünmektedir.
 
 *Bu rapor yalnızca kod okumasına dayanır; ölçülmemiş değer içermez. Hukuki görüş değildir.*
+
+---
+
+## Ek: 18.12.2026 gece çalışmasında uygulanan önlemler
+
+| Risk | Durum | Uygulama |
+|---|---|---|
+| R1 kimlik doğrulama | 🟡 | Cihazda yerel doktor kaydı + PIN (SHA-256 hash). Demo hesaplar açıkça "demo". Gerçek kimlik doğrulaması için hâlâ sunucu gerekiyor. |
+| R5 kırmızı bayrak / acil | ✅ | Asistan güvenlik katmanı her cümlede önce çalışıyor. Acil durumda 112 yönlendirmesi ve arama düğmesi var. Kırmızı bayrakta egzersiz durduruluyor. Tedavi eden doktora vurgulu uyarı gidiyor. Seans sonu ağrı ≥ 7 ya da 3 puan artış da doktora bildiriliyor. Sese bağlı olmayan "⚠ Bir sorun var" listesi eklendi. **Belirti listesi ve metinler doktor onayı gerektirir.** |
+| R7 hasta rotaları | 🟡 | `PatientGuard`: başka hastanın sayfası erişim kodu ister. Veri hâlâ aynı tarayıcı deposunda. |
+| R8 / R10 aydınlatma ve rıza | ✅ | Kayıtta aydınlatma metni (yerel saklama, kameranın kayıt yapmaması, Chrome'da sesin Google'a gitmesi) ve zorunlu açık rıza kutusu var. Yazılı soru alternatifi her zaman mevcut. |
+| R9 silme | ✅ | `deletePatient` program ve mesajları da siliyor (test var). Hasta tarafında "verilerimi sil" düğmesi hâlâ yok. |
+| R12 program doğrulama | ✅ | `validateWeeks`: çelişkili değer kaydı engelleniyor, kontrendikasyon uyarıları gösteriliyor. |
+| R14 CSV | ✅ | Formül enjeksiyonu kaçışı eklendi. |
+| R15 koç metni | ✅ | "Zorlamayın; ağrı varsa durun ve dinlenin." |
+| R17 erişim kodu | ✅ | `crypto.getRandomValues` kullanılıyor. |
+| R2, R3, R4, R6, R11, R13, R16, R18, R19, R20 | ⬜ | Açık. Ayrıntı ve öncelik: BUG_TRACKER.md. |
+
+**Yapay zekâ cevap güvenliği:** Asistan kural tabanlıdır, üretken model kullanmaz. Cevapları yalnızca doktorun onayladığı programdan ve canlı ölçümden okur. İlaç, tanı ve yeni egzersiz sorularını reddeder. Güvenilmez ölçümde açı söylemez. Bu kurallar birim testleriyle güvence altındadır (`tests/unit/dialog.test.ts`).
